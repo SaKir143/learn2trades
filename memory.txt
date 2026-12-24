@@ -1,0 +1,62 @@
+LEARN 2 TRADES — PROJECT HANDOFF
+Updated: 2026-12-24
+
+PROJECT
+This repository is a monorepo for a static Learn 2 Trades landing site and an in-progress API scaffold. The current active product work is the frontend landing page. The frontend is static and does not call the backend or use localStorage.
+
+FRONTEND
+- Location: frontend/
+- Stack: React 19, Vite, TypeScript (strict in the app tsconfig), Tailwind CSS 3.4, React Router, Lucide icons.
+- Main page composition: frontend/src/pages/Landing.tsx and frontend/src/components/.
+- All landing copy, package prices, FAQs, launch date, and affiliate information are in frontend/src/content/landing.ts.
+- LAUNCH_DATE is the single launch-date constant. SHOW_BONUS_AMOUNTS controls referral-bonus amounts. ALLOW_LIFETIME_CLAIM is false by default.
+- Theme tokens: frontend/src/styles/tokens.css and frontend/tailwind.config.ts. Main stylesheet: frontend/src/styles/index.css.
+- Roboto WOFF2 fonts are self-hosted under frontend/src/assets/fonts/.
+- A placeholder logo is frontend/src/assets/logo.svg; the public favicon copy is frontend/public/logo.svg. Replace both or update their imports when the real logo is supplied.
+- Routes: / landing page; /login and /signup placeholders; /:code accepts exactly seven lowercase alphanumeric referral codes except reserved names; other paths show the themed 404.
+- Package CTAs navigate to /signup?plan=<slug>. Referral paths show “Referred by code: <code>”.
+- frontend/public/.htaccess is copied into frontend/dist by Vite for Hostinger shared-hosting SPA rewrites.
+- The old imported custom-styles.css/output.css were not retained wholesale. Their theme values were implemented as tokens and responsive styles. Some associated image copies were intentionally removed; the Roboto fonts were retained.
+- A framework-free duplicate is at html/new.html. Its standalone styles, tokens, logo, fonts, and interaction script live in html/assets/{css,images,fonts,js}. This is a separate static copy; keep its content in sync manually with the React landing page.
+
+BACKEND
+- Location: backend/
+- Stack: Express, TypeScript, Prisma 6.19, MySQL.
+- Prisma schema includes User, RefreshToken, and Job.
+- Basic register/login/refresh/logout routes and JWT middleware are scaffolded. Refresh tokens are SHA-256 hashed in the database and delivered via httpOnly cookie; passwords use bcryptjs.
+- Jobs route is authenticated. Email, Razorpay, and video provider helpers are scaffolds, not wired to a complete product flow.
+- Ebook route intentionally returns HTTP 501 until file entitlement checks and secure private-file delivery are implemented.
+- Database is Hostinger MySQL managed with phpMyAdmin. Do not add Docker/MySQL. Configure backend/.env from Hostinger hPanel values; never commit secrets.
+- Prisma 6 dependencies previously reported four high-severity transitive audit advisories. Recheck before relying on or deploying the backend.
+
+RUN / BUILD
+From frontend/:
+  npm install
+  npm run dev
+  npm run build
+  npm run lint
+
+The frontend build output is frontend/dist. From repository root, npm run build builds both frontend and backend; root npm run dev starts both. Root README.md and frontend deployment setup contain local and Hostinger instructions.
+
+LAST VERIFIED
+- Root npm run build succeeded (frontend Vite build and backend TypeScript build).
+- Frontend npm run lint succeeded after fixing the impure render-time year warning.
+- Browser smoke checks passed for mobile/tablet/desktop widths 360, 390, 768, and 1440 px with no horizontal overflow.
+- Tested mobile nav open state, FAQ accordion, valid referral code, reserved /privacy fallback, and /signup?plan=explorer.
+- Confirmed frontend/dist/.htaccess and frontend/dist/logo.svg are present after a build.
+- Opened html/new.html directly in a browser; confirmed fonts loaded, no horizontal overflow at 360 px, and the menu and FAQ interactions work.
+
+CONTINUE DEVELOPMENT
+1. Replace the SVG placeholder logo when the actual brand asset is supplied.
+2. Confirm affiliate legal wording, payout conditions, and team-bonus amounts; team amounts must remain hidden until approved.
+3. Implement and connect the signup/login forms and user-facing account flows to the API.
+4. Finish backend production hardening, apply migrations to the Hostinger MySQL database, and re-audit dependencies before deployment.
+5. Add payment webhook/order verification, SMTP workflows, protected video entitlements, ebook entitlement checks/private file delivery, and a Cron Jobs worker as those features are scoped.
+6. Replace footer legal/social placeholder links with the real pages and profiles.
+7. Build the frontend and upload the contents of frontend/dist to Hostinger public_html, keeping .htaccess in place for referral URLs.
+
+KNOWN PLACEHOLDERS
+- Login and signup routes are visual placeholders only; no forms or API requests exist.
+- Footer policy/contact/social URLs point to #.
+- Team bonus figures are unknown and intentionally not displayed.
+- Payments, email, streaming, ebooks, and cron job processing are not end-to-end implemented.
