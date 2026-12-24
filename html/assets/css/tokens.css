@@ -1,0 +1,65 @@
+@font-face {
+  font-family: Roboto;
+  src: url("../fonts/Roboto-Regular.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: Roboto;
+  src: url("../fonts/Roboto-Medium.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: Roboto;
+  src: url("../fonts/Roboto-SemiBold.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: Roboto;
+  src: url("../fonts/Roboto-Bold.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: dark;
+  --bg-base: #050505;
+  --surface: #1c1c1c;
+  --surface-alt: #120d1f;
+  --deep-purple: #2d2050;
+  --deepest: #0d011b;
+  --border: #3b3b3b;
+  --border-purple: #2d2050;
+  --border-slate: #1e293b;
+  --primary: #4800ff;
+  --primary-dark: #642cff;
+  --primary-focus: #743ffe;
+  --accent-light: #b092ff;
+  --accent-soft: #9f79ff;
+  --accent-bright: #a855f7;
+  --text-heading: #fff;
+  --text-body: #bdbdbd;
+  --text-subheading: #cdd5df;
+  --text-secondary: #9aa4b2;
+  --text-muted: #8b8b8b;
+  --error: #ef4444;
+  --highlight: #ffb800;
+  --gradient-primary: linear-gradient(135deg, #7b48ff, #6136d4);
+  --gradient-feature: linear-gradient(180deg, #4a2f78 15%, #211830);
+  --gradient-banner: linear-gradient(94deg, #b1c7ff 0%, #a7a6d2 49%, #856cc3 98%);
+  --radius-button: 8px;
+  --radius-card: 12px;
+  --radius-card-large: 16px;
+  --shadow-glow: 0 6px 18px rgba(123, 72, 255, .35);
+  --shadow-card: 0 4px 12px rgba(123, 72, 255, .15);
+  --transition-ui: .25s ease;
+}
