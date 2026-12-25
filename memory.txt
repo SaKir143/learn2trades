@@ -1,62 +1,658 @@
-LEARN 2 TRADES — PROJECT HANDOFF
-Updated: 2026-12-24
+# Learn 2 Trades Task Memory
 
-PROJECT
-This repository is a monorepo for a static Learn 2 Trades landing site and an in-progress API scaffold. The current active product work is the frontend landing page. The frontend is static and does not call the backend or use localStorage.
+## 2026-12-25 — Revised Part 0 project rules
 
-FRONTEND
-- Location: frontend/
-- Stack: React 19, Vite, TypeScript (strict in the app tsconfig), Tailwind CSS 3.4, React Router, Lucide icons.
-- Main page composition: frontend/src/pages/Landing.tsx and frontend/src/components/.
-- All landing copy, package prices, FAQs, launch date, and affiliate information are in frontend/src/content/landing.ts.
-- LAUNCH_DATE is the single launch-date constant. SHOW_BONUS_AMOUNTS controls referral-bonus amounts. ALLOW_LIFETIME_CLAIM is false by default.
-- Theme tokens: frontend/src/styles/tokens.css and frontend/tailwind.config.ts. Main stylesheet: frontend/src/styles/index.css.
-- Roboto WOFF2 fonts are self-hosted under frontend/src/assets/fonts/.
-- A placeholder logo is frontend/src/assets/logo.svg; the public favicon copy is frontend/public/logo.svg. Replace both or update their imports when the real logo is supplied.
-- Routes: / landing page; /login and /signup placeholders; /:code accepts exactly seven lowercase alphanumeric referral codes except reserved names; other paths show the themed 404.
-- Package CTAs navigate to /signup?plan=<slug>. Referral paths show “Referred by code: <code>”.
-- frontend/public/.htaccess is copied into frontend/dist by Vite for Hostinger shared-hosting SPA rewrites.
-- The old imported custom-styles.css/output.css were not retained wholesale. Their theme values were implemented as tokens and responsive styles. Some associated image copies were intentionally removed; the Roboto fonts were retained.
-- A framework-free duplicate is at html/new.html. Its standalone styles, tokens, logo, fonts, and interaction script live in html/assets/{css,images,fonts,js}. This is a separate static copy; keep its content in sync manually with the React landing page.
+### Prompt provided
 
-BACKEND
-- Location: backend/
-- Stack: Express, TypeScript, Prisma 6.19, MySQL.
-- Prisma schema includes User, RefreshToken, and Job.
-- Basic register/login/refresh/logout routes and JWT middleware are scaffolded. Refresh tokens are SHA-256 hashed in the database and delivered via httpOnly cookie; passwords use bcryptjs.
-- Jobs route is authenticated. Email, Razorpay, and video provider helpers are scaffolds, not wired to a complete product flow.
-- Ebook route intentionally returns HTTP 501 until file entitlement checks and secure private-file delivery are implemented.
-- Database is Hostinger MySQL managed with phpMyAdmin. Do not add Docker/MySQL. Configure backend/.env from Hostinger hPanel values; never commit secrets.
-- Prisma 6 dependencies previously reported four high-severity transitive audit advisories. Recheck before relying on or deploying the backend.
+> Part 0. Project rules
+>
+> You are a senior full-stack developer building "Learn 2 Trades", a website selling
+> eBooks and pre-recorded videos on trading and share markets.
+>
+> Create .github/copilot-instructions.md containing all the rules below, and an empty
+> memory.txt in the project root. Write no application code yet.
+>
+> STACK
+> - Monorepo: apps/web (Next.js + TypeScript, member and admin UI), apps/api (NestJS
+>   REST), packages/shared (types, validation).
+> - MySQL 8 with Prisma. phpMyAdmin is only for viewing the database.
+> - Background work: a MySQL jobs table processed through a cron-triggered endpoint.
+>   Do not use Redis or long-running workers.
+> - Payments: Razorpay. E-mail: Hostinger SMTP. Hosting: Hostinger Business web hosting
+>   (Node.js apps, which stop when idle).
+>
+> RULES
+> - Store money as integer paise. Store time in UTC, display in IST.
+> - Validate on the server. Check permissions on every endpoint.
+> - Never commit secrets. Keep .env.example current.
+> - Payment, bonus and placement operations must be transactional and idempotent.
+> - Write tests for business rules. Do not invent business rules; ask me.
+> - Do NOT build matrix bonus amounts, triggers, depth limits or re-entry, or payout
+>   cycle, charges or withdrawal processing beyond a Rs. 500 minimum request.
+> - Read memory.txt before every task. Append date, task, files changed, decisions and
+>   pending items.
+>
+> TESTING (before you finish): check the instructions for all stack items and rules,
+> verify memory.txt exists and no application code was written, fix gaps, report
+> pass/fail, and record results in memory.txt.
+>
+> Update this task build or changes in "memory.txt" file in the project folder.
 
-RUN / BUILD
-From frontend/:
-  npm install
-  npm run dev
-  npm run build
-  npm run lint
+### What was built/changed
 
-The frontend build output is frontend/dist. From repository root, npm run build builds both frontend and backend; root npm run dev starts both. Root README.md and frontend deployment setup contain local and Hostinger instructions.
+- Replaced the project instructions with the revised stack, security and business-rule
+  boundaries, and task workflow.
+- Initialized memory.txt empty, verified that state, and then recorded the required
+  test results.
+- No application code was changed during this Part 0 revision. Existing application
+  code from the earlier Part 1 work remains in the repository.
 
-LAST VERIFIED
-- Root npm run build succeeded (frontend Vite build and backend TypeScript build).
-- Frontend npm run lint succeeded after fixing the impure render-time year warning.
-- Browser smoke checks passed for mobile/tablet/desktop widths 360, 390, 768, and 1440 px with no horizontal overflow.
-- Tested mobile nav open state, FAQ accordion, valid referral code, reserved /privacy fallback, and /signup?plan=explorer.
-- Confirmed frontend/dist/.htaccess and frontend/dist/logo.svg are present after a build.
-- Opened html/new.html directly in a browser; confirmed fonts loaded, no horizontal overflow at 360 px, and the menu and FAQ interactions work.
+### Files changed
 
-CONTINUE DEVELOPMENT
-1. Replace the SVG placeholder logo when the actual brand asset is supplied.
-2. Confirm affiliate legal wording, payout conditions, and team-bonus amounts; team amounts must remain hidden until approved.
-3. Implement and connect the signup/login forms and user-facing account flows to the API.
-4. Finish backend production hardening, apply migrations to the Hostinger MySQL database, and re-audit dependencies before deployment.
-5. Add payment webhook/order verification, SMTP workflows, protected video entitlements, ebook entitlement checks/private file delivery, and a Cron Jobs worker as those features are scoped.
-6. Replace footer legal/social placeholder links with the real pages and profiles.
-7. Build the frontend and upload the contents of frontend/dist to Hostinger public_html, keeping .htaccess in place for referral URLs.
+- `.github/copilot-instructions.md`
+- `memory.txt`
 
-KNOWN PLACEHOLDERS
-- Login and signup routes are visual placeholders only; no forms or API requests exist.
-- Footer policy/contact/social URLs point to #.
-- Team bonus figures are unknown and intentionally not displayed.
-- Payments, email, streaming, ebooks, and cron job processing are not end-to-end implemented.
+### Tests carried out and results
+
+- Instructions checked against every stack item and rule: PASS.
+- memory.txt existed and was empty before the test result was recorded: PASS.
+- No application code changed as part of this Part 0 revision: PASS.
+
+### Decisions
+
+- Kept the earlier Part 1 changes intact; this Part 0 revision changed only instructions
+  and task memory.
+- Recorded test results after verifying the initially empty memory file, as required by
+  the prompt.
+
+### Pending
+
+- Apply the revised project rules to subsequent prompt parts.
+
+## 2026-12-25 — Part 1 project setup
+
+### Prompt provided
+
+> Part 1. Project setup
+>
+> Read .github/copilot-instructions.md and memory.txt.
+>
+> Set up the monorepo with npm workspaces: apps/web, apps/api, packages/shared.
+> - Use the current Node.js LTS version that Hostinger supports.
+> - TypeScript strict mode, ESLint, Prettier, Jest.
+> - API: config validation, global error format, request logging without personal data,
+>   /api/health.
+> - Web: responsive layout, theme, reusable form, table and dialog components.
+> - .env.example, .gitignore, README with local run steps.
+> Acceptance: install, lint, test and build all pass, and web calls /api/health.
+>
+> TESTING (before you finish)
+> From a clean clone run install, lint, type check, test and build. Check /api/health
+> from the web app, a clear error for a missing environment variable, and that no .env
+> file is tracked by Git.
+> Fix failures, rerun, report pass or fail, and record the results in memory.txt.
+>
+> Update this task build or changes in "memory.txt" file in the project folder.
+
+### What was built/changed
+
+- Set up npm workspaces for the Next.js web app, NestJS API, and shared package while
+  preserving the existing landing UI and API routes.
+- Added the shared health contract, `/api/health`, and web health indicator; validated
+  API environment configuration; unified API error responses; and logged method,
+  response status, and duration without paths or request data.
+- Added reusable form, field, table, and dialog components; workspace TypeScript
+  typecheck scripts; ESLint, Prettier and Jest configuration; environment examples;
+  `.gitignore`; and local setup documentation.
+- API startup requires `DATABASE_URL`, `JWT_ACCESS_SECRET`, and `JWT_REFRESH_SECRET`;
+  configuration errors list missing variable names without secret values.
+
+### Files changed
+
+- Root: `package.json`, `package-lock.json`, `.gitignore`, `.nvmrc`, TypeScript,
+  ESLint, Prettier, and Jest configuration, `README.md`.
+- `apps/web`: package manifest, Next.js shell, preserved landing UI, health indicator,
+  reusable UI components, theme/styles, and `.env.example`.
+- `apps/api`: package manifest, NestJS bootstrap, config validation, health endpoint,
+  error handling, request logging, tests, TypeScript config, existing API routes and
+  Prisma schema, and `.env.example`.
+- `packages/shared`: package manifest, TypeScript config, health schema/type, and tests.
+- `memory.txt`.
+
+### Tests carried out and results
+
+- `npm ci`: PASS.
+- `npm run lint` (ESLint and Prettier): PASS.
+- `npm run typecheck`: PASS for shared, API, and web.
+- `npm test`: PASS; 4 suites and 7 tests.
+- `npm run build`: PASS for shared, API, and web.
+- Web browser check: PASS; the page displayed “Service online” after calling
+  `/api/health`.
+- Missing-variable check: PASS; reported
+  `DATABASE_URL, JWT_ACCESS_SECRET, JWT_REFRESH_SECRET` without values.
+- Git tracked-file scan: PASS; no `.env` files are tracked (examples are allowed).
+
+### Decisions
+
+- Selected Node.js 24 LTS as the Hostinger-compatible target and pinned the project
+  runtime in `.nvmrc` and package engines.
+- Kept `/api/health` independent of an active MySQL connection.
+- Used temporary dummy database/JWT values during the smoke test; no real service
+  credentials were used.
+- Did not apply a blanket dependency audit fix.
+
+### Pending
+
+- Confirm Node.js 24 availability in Hostinger hPanel before deployment.
+- Review the 33 dependency audit findings reported by `npm ci` (29 moderate, 4 high).
+- Database schema/migrations and later product feature parts remain future work.
+
+## 2026-12-25 — Updating memory entry requirements
+
+### Prompt provided
+
+> updating in "memory.txt" file rule:
+> your current upates in this file is insufficient. i need to update by you as follows"
+> - what is the prompt i provide
+> - what you build/change
+> - files changes
+> - what tests carried out and its results
+> - what is the desicion
+> - what is pending
+
+### What was built/changed
+
+- Updated the workflow rule to require all six labeled fields in every memory entry.
+- Reorganized the Part 0 and Part 1 records above to include the prompts and detailed
+  outcomes.
+
+### Files changed
+
+- `.github/copilot-instructions.md`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Checked every task entry for all six required fields: PASS.
+- Checked the updated instructions with Prettier: PASS.
+
+### Decisions
+
+- Recorded the supplied Part 0 and Part 1 prompts in the memory log for future context.
+
+### Pending
+
+- Use this six-field format for every future task entry.
+
+## 2026-12-25 — Part 2 database
+
+### Prompt provided
+
+> Part 2. Database
+>
+> Read .github/copilot-instructions.md and memory.txt.
+>
+> Design the MySQL 8 database with Prisma: schema, migrations, indexes and seed script.
+> Use InnoDB and utf8mb4.
+>
+> Tables: users, admins, sessions, password_reset_tokens, packages, orders, payments,
+> webhook_events, invoices, refunds, content_items, package_content, content_access,
+> bonus_rules, ledger_entries, matrix_nodes, kyc_profiles, withdrawal_requests,
+> consents, audit_logs and jobs, with the fields and relationships in prompt.txt.
+>
+> Email, mobile and PAN are not unique. Enforce the specified user/referral, gateway,
+> webhook, matrix and ledger uniqueness. Ledger amounts cannot be edited or deleted;
+> only status and available_at may change.
+>
+> Seed GST-inclusive Starter/Intern/Explorer/Mastery packages and bonus rules, an
+> admin and root member, and four root matrix nodes. Read passwords from environment
+> variables, hash them with Argon2id, force password change at first login, and make
+> the seed safe to rerun.
+>
+> On an empty test database, never production, apply migrations and run the seed twice.
+> Verify seeded data, hashes and uniqueness behavior, including duplicate email/mobile
+> succeeding. Fix failures, rerun and record results.
+>
+> Update this task build or changes in "memory.txt" file in the project folder.
+
+### What was built/changed
+
+- Replaced the starter Prisma schema with the requested MySQL models, foreign keys,
+  uniqueness rules and lookup indexes. Email, mobile and PAN hashes remain non-unique.
+- Generated the initial migration for all 21 tables with explicit InnoDB and utf8mb4,
+  and added database checks for levels, matrix tiers/slots, session ownership and the
+  Rs. 500 withdrawal minimum.
+- Added ledger update/delete triggers so only status and available_at can be changed.
+- Added a transactional, rerunnable seed for the four package prices, configurable GST,
+  four bonus rules, Argon2id-hashed admin/root credentials and one root node per tier.
+  The root referral code is generated securely and retained on reruns.
+- Updated the existing job API to require a unique key and map its existing
+  `availableAt` input to the database `run_at` field.
+- Temporarily disabled the old email-based register/login endpoints with explicit
+  501 responses; the new required referral registration belongs to Part 3 and the
+  Argon2id/member-admin login flow belongs to Part 4. No Part 3/4 workflow was added.
+- Documented local MySQL 8 migration and seed setup in README.md.
+
+### Files changed
+
+- `apps/api/prisma/schema.prisma`
+- `apps/api/prisma/migrations/migration_lock.toml`
+- `apps/api/prisma/migrations/20261225000000_initial_schema/migration.sql`
+- `apps/api/prisma/seed.ts`
+- `apps/api/prisma/seed-utils.ts`
+- `apps/api/prisma/seed-utils.spec.ts`
+- `apps/api/tsconfig.seed.json`
+- `apps/api/package.json`
+- `apps/api/.env.example`
+- `apps/api/src/routes/auth.ts`
+- `apps/api/src/routes/jobs.ts`
+- Root `package-lock.json`, `README.md`, and `memory.txt`
+
+### Tests carried out and results
+
+- `npm install`: PASS; added the seed/runtime dependencies. The existing audit report
+  remains at 33 findings (29 moderate, 4 high); no blanket audit fix was run.
+- Prisma format, schema validation and client generation: PASS, using a dummy local
+  connection string; no database connection was made.
+- Seed TypeScript typecheck: PASS.
+- Static migration assertions: PASS; 21 tables use explicit InnoDB/utf8mb4, required
+  check/trigger definitions are present, and no unique email/mobile/PAN-hash index
+  exists.
+- `npm run lint`: PASS.
+- `npm run typecheck`: PASS for shared, API and web.
+- `npm test -- --runInBand`: PASS; 5 suites and 10 tests, including referral-code
+  format and Argon2id hash checks.
+- `npm run build`: PASS for shared, API and web.
+- `git diff --check`: PASS; Git reported only its normal LF-to-CRLF notices.
+- Migration application, second seed run and database constraint/duplicate tests:
+  were not run at the initial Part 2 handoff; they were completed on MariaDB after the
+  database-target correction below. No production database was accessed.
+
+### Decisions
+
+- Kept unspecified matrix side values as strings and did not add matrix placement,
+  bonus trigger/depth/re-entry, payout-cycle or withdrawal-processing behavior.
+- Used non-unique email/mobile/PAN-hash indexes for lookup while preserving the
+  requested duplicate-account behavior at the database layer.
+- Allowed sessions to belong to exactly one member or admin; added a database check
+  for that constraint.
+- Used environment-only seed passwords and a configurable `GST_RATE` defaulting to 18.
+- The legacy auth endpoints return 501 until their referral-aware registration and
+  Argon2id member/admin login parts are implemented, rather than silently using
+  incompatible email-unique/bcrypt assumptions.
+- No production credentials or real service keys were used.
+
+### Pending
+
+- The initial MySQL 8 test plan was superseded by the MariaDB correction and completed
+  on a fresh isolated MariaDB test instance below.
+- This MariaDB 10.4.32 result was superseded by the MariaDB 12.3.4 target correction
+  below; validation on the requested MariaDB 12.3 test database is pending.
+- Prisma reports that the current `package.json#prisma` seed configuration is
+  deprecated for Prisma 7; it is supported by the installed Prisma 6.19.3.
+
+## 2026-12-25 — Correcting the database target to MariaDB
+
+### Prompt provided
+
+> Before start, one correction to my earlier prompts: I specified MySQL 8, but
+> Hostinger's web and cloud plans use MariaDB. Test on MariaDB so problems show up now
+> rather than at launch. These steps assume Windows.
+
+### What was built/changed
+
+- Updated the project instructions, source build prompts, README and API environment
+  example to identify MariaDB as the target. Prisma's `provider = "mysql"` and
+  `mysql://` URL remain correct for its MariaDB connector.
+- Confirmed the available XAMPP binary is MariaDB 10.4.32. Avoided the unrelated
+  Docker/WSL-forwarded service on port 3306 and XAMPP's configured existing data
+  directory; initialized a fresh isolated test datadir and ran MariaDB on localhost
+  port 3307.
+- Applied the Prisma migration twice and ran the seed twice on a fresh test database.
+- Verified package/bonus seed values, root/admin state, four root matrix nodes, and
+  Argon2id password verification. Repeated seed runs did not create duplicates.
+- Verified duplicate user IDs, referral codes and matrix slots fail, while duplicate
+  emails and mobile numbers succeed. Verified ledger amount updates/deletes fail and
+  status/available_at updates succeed.
+
+### Files changed
+
+- `.github/copilot-instructions.md`
+- `prompt.txt`
+- `README.md`
+- `apps/api/.env.example`
+- `memory.txt`
+
+### Tests carried out and results
+
+- MariaDB version probe: PASS, `10.4.32-MariaDB`.
+- `prisma migrate deploy` twice: PASS; first run applied the initial migration and
+  second reported no pending migrations.
+- `prisma db seed` twice: PASS.
+- Database verification: PASS; 21 application tables plus `_prisma_migrations` all
+  use InnoDB and utf8mb4; both ledger triggers are installed.
+- Seed verification: PASS; four package prices and bonus rules match the prompt,
+  admin/root require password change, both stored hashes verify with Argon2id, and
+  there are four root nodes (tiers 1-4, sequence 1).
+- Uniqueness and ledger integration checks: PASS on MariaDB.
+- `npm run lint`: PASS after the MariaDB documentation update.
+- `git diff --check`: PASS; only normal line-ending notices appeared.
+- Cleanup: PASS; stopped the isolated server by its verified PID and removed only the
+  named temporary datadir and logs created for this test.
+- A first verification script had an incorrect expected sort order for bonus rows;
+  corrected it to assert by rule type and reran the complete integration checks
+  successfully. No application change was needed.
+- No production database or real credentials were used; the disposable MariaDB
+  instance used generated in-process test passwords.
+
+### Decisions
+
+- MariaDB replaces MySQL 8 as the project/hosting target. The Prisma MySQL provider is
+  retained because that connector supports MariaDB.
+- Used an isolated temporary MariaDB data directory and port rather than either
+  existing local database path/service.
+
+### Pending
+
+- The user later confirmed Hostinger production is MariaDB 12.3.4; see the next entry
+  for requested retesting on local MariaDB 12.3.
+- Prisma's `package.json#prisma` seed configuration warning remains; it is supported
+  by the installed Prisma 6.19.3 and is not a MariaDB test failure.
+
+## 2026-12-25 — Targeting MariaDB 12.3 and transaction retries
+
+### Prompt provided
+
+> Production uses MariaDB 12.3.4. Change the project target to MariaDB 12.3 in the
+> project instructions, build prompts, README and environment example. Using my local
+> MariaDB 12.3 test database learn2trades_test from apps/api/.env, confirm SELECT
+> VERSION(), apply migrations, run the seed twice and rerun all Part 2 database checks.
+> Do not reset or touch any other database.
+>
+> MariaDB 12.3 enables innodb_snapshot_isolation by default. Keep it on. Add a shared
+> transaction helper with limited retries for conflicts and deadlocks, keeping external
+> calls such as payments and e-mail outside the retried transaction. Add a concurrency
+> test, and use the helper for payment, bonus, refund, withdrawal and placement work in
+> later parts.
+>
+> Report pass or fail for each check. Never print passwords.
+>
+> Update this task build or changes in "memory.txt" file in the project folder.
+
+### What was built/changed
+
+- Updated the project instructions, source build prompts, README and API environment
+  example to target MariaDB 12.3 (Hostinger production reported as 12.3.4).
+- Added a shared retrying transaction helper. It retries only recognized Prisma or
+  MariaDB conflict/deadlock errors, up to three retries with short exponential backoff.
+  It does not override MariaDB's isolation settings.
+- Updated the seed to use the shared helper and documented that transactional
+  payment/bonus/refund/withdrawal/placement callbacks must keep external calls outside.
+- Added unit coverage for concurrent conflicts, MariaDB retry codes, the retry limit
+  and non-retryable errors, plus an opt-in local MariaDB 12.3 concurrency integration
+  test that asserts `innodb_snapshot_isolation` is ON and targets only
+  `127.0.0.1`/`localhost` database `learn2trades_test`.
+
+### Files changed
+
+- `.github/copilot-instructions.md`
+- `prompt.txt`
+- `README.md`
+- `apps/api/.env.example`
+- `apps/api/package.json`
+- `apps/api/prisma/seed.ts`
+- `apps/api/src/lib/transaction.ts`
+- `apps/api/src/lib/transaction.spec.ts`
+- `apps/api/src/lib/transaction.integration.spec.ts`
+- `memory.txt`
+
+### Tests carried out and results
+
+- `npm run lint`: PASS.
+- `npm run typecheck`: PASS for shared, API and web.
+- `npm run prisma:seed:typecheck -w @learn2trades/api`: PASS.
+- `npm test -- --runInBand`: PASS; 18 tests passed, with the opt-in database
+  integration test skipped because no `.env`/integration opt-in was available.
+- Transaction helper concurrency/retry unit tests: PASS, including a maximum of four
+  total attempts (initial attempt plus three retries).
+- `npm run test:mariadb-concurrency -w @learn2trades/api`: runner PASS, integration
+  test SKIPPED because `apps/api/.env` is absent.
+- `npm run build`: PASS for shared, API and web.
+- Local `SELECT VERSION()`, MariaDB 12.3 migrations/seeds, database constraints and
+  real database concurrency: NOT RUN. `apps/api/.env` does not exist. No database was
+  connected to or modified; no passwords were printed.
+
+### Decisions
+
+- Kept MariaDB's `innodb_snapshot_isolation` at its server default; no code or migration
+  disables or changes it.
+- The helper retries P2034, MariaDB deadlock/snapshot-conflict codes and SQLSTATE 40001;
+  unrelated errors are rethrown immediately.
+- Limited retries to three, for at most four transaction attempts, with 10/20/40 ms
+  backoff. Transaction callbacks may replay and therefore must contain database work
+  only.
+- Used the helper for the seed transaction. Payment, bonus, refund, withdrawal and
+  placement flows are not implemented yet; future prompt instructions require the
+  helper for their database transactions.
+- Did not use the prior MariaDB 10.4 instance or the database listener on port 3306.
+  Did not reset or touch any database.
+
+### Pending
+
+- The requested `apps/api/.env` was not present. Create it locally with a loopback
+  `DATABASE_URL` for exactly `learn2trades_test` and local seed password values; do not
+  send credentials in chat.
+- Then confirm the configured database name before any writes, run `SELECT VERSION()`
+  and verify `innodb_snapshot_isolation` is ON, apply migrations, run the seed twice,
+  rerun every Part 2 database check, and run the real MariaDB concurrency test.
+- Prisma's `package.json#prisma` deprecation warning remains non-blocking under Prisma
+  6.19.3.
+
+## 2026-12-25 — MariaDB 12.3.4 database validation
+
+### Prompt provided
+
+> `apps/api/.env` is configured for my local MariaDB 12.3.4 test database
+> `learn2trades_test` on port 3307. Verify the version, database name, port and
+> `innodb_snapshot_isolation`, then run the migrations, the seed twice, all Part 2
+> database checks and the MariaDB concurrency test. Do not reset the database, touch
+> the services on port 3306 or print passwords. Report pass or fail for each check.
+>
+> Update this task build or changes in `memory.txt` in the project folder.
+
+### What was built/changed
+
+- Confirmed `.env` resolves only to local `learn2trades_test` on port 3307; no credentials
+  were printed and no connection was made to port 3306.
+- The first migration deployment exposed MariaDB error 1901 on a CHECK constraint over
+  session foreign-key columns. Confirmed the partially-created application tables had
+  zero rows; did not reset or drop the database.
+- Reworked session-owner and matrix parent/side validation in the initial migration as
+  insert/update triggers, which MariaDB 12.3 accepts. Forward-applied only the remaining
+  migration statements, marked the repaired migration applied, and verified deploy has
+  no pending migrations.
+- Updated the transaction retry helper to recognize MariaDB 1020/1213 codes wrapped in
+  Prisma's connector error message, and added unit cases for that wrapped error shape.
+
+### Files changed
+
+- `apps/api/prisma/migrations/20261225000000_initial_schema/migration.sql`
+- `apps/api/src/lib/transaction.ts`
+- `apps/api/src/lib/transaction.spec.ts`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Target verification: PASS — `12.3.4-MariaDB`, selected database
+  `learn2trades_test`, server port `3307`, and `innodb_snapshot_isolation = 1`.
+- First `npm run prisma:deploy -w @learn2trades/api`: FAIL at the session CHECK
+  constraint with MariaDB error 1901. After replacing the unsupported checks with
+  triggers and forward-applying the remaining statements, `prisma migrate resolve
+  --applied` plus a rerun of deploy: PASS; no pending migrations. No reset was run.
+- `npm run prisma:seed -w @learn2trades/api` twice: PASS.
+- Database engine/charset check: PASS — all 21 application tables and
+  `_prisma_migrations` use InnoDB and utf8mb4.
+- Seed checks: PASS — package prices/GST and bonus amounts match; one admin and one root
+  member have password-change required; both Argon2id hashes verified using local
+  environment values without printing them; four root matrix nodes have tiers 1–4 and
+  sequence 1; seed reruns produced no duplicate records.
+- Constraint checks: PASS — duplicate `user_id`, `referral_code`, payment gateway
+  reference, webhook event ID, ledger source/type/beneficiary tuple, and each matrix
+  uniqueness slot were rejected; duplicate email/mobile values and PAN hashes were
+  accepted.
+- Trigger checks: PASS — invalid session ownership and matrix parent/side combinations
+  were rejected; ledger amount edits and deletes were rejected while status and
+  `available_at` changes succeeded. All temporary check fixtures were rolled back.
+- First live concurrency run: FAIL because Prisma wrapped MariaDB 1020 in an unknown
+  request error not recognized by the helper. After adding wrapped-code recognition,
+  `npm run test:mariadb-concurrency -w @learn2trades/api` with
+  `RUN_MARIADB_CONCURRENCY=1`: PASS; conflict retried and both updates persisted. No
+  temporary concurrency jobs remained.
+- Transaction helper unit tests: PASS, 10 tests.
+- Full unit suite: PASS, 20 passed and the opt-in database integration case skipped in
+  the ordinary suite; that integration case was run separately and passed.
+- `npm run lint`: PASS; `npm run typecheck`: PASS for shared, API and web.
+- `git diff --check`: PASS; only normal line-ending notices were reported.
+- Passwords were not printed. Port 3306 and all other databases were not touched.
+
+### Decisions
+
+- Kept MariaDB snapshot isolation enabled; the observed value was `1`.
+- Replaced the two CHECK constraints MariaDB rejected with equivalent database triggers
+  rather than removing those invariants.
+- Recovered forward from the failed migration without resetting or dropping tables.
+  The first migration attempt failed; it was resolved as rolled back, its remaining DDL
+  was applied to the verified empty test tables, and Prisma recorded the completed
+  migration as applied.
+
+### Pending
+
+- No requested local MariaDB 12.3.4 checks remain pending.
+- Prisma's `package.json#prisma` seed configuration deprecation warning remains
+  non-blocking with Prisma 6.19.3.
+
+## 2026-12-25 — Fresh database migration verification
+
+### Prompt provided
+
+> Create a new empty local database `learn2trades_fresh` on MariaDB 12.3 port 3307.
+> Using a temporary `DATABASE_URL` for this run only, apply all migrations from
+> scratch, run the seed twice and rerun the database checks. There must be no manual SQL
+> or recovery steps. Leave `learn2trades_test` and `apps/api/.env` unchanged, and do not
+> touch port 3306. Report pass or fail, then drop only `learn2trades_fresh`.
+>
+> Update this task build or changes in `memory.txt` in the project folder.
+
+### What was built/changed
+
+- Created an initially absent, empty `learn2trades_fresh` database with utf8mb4 on the
+  verified local MariaDB 12.3.4 service at port 3307.
+- Derived a temporary `DATABASE_URL` in the process environment only; left
+  `apps/api/.env` unchanged.
+- Applied the checked-in migration through Prisma normally from scratch, without manual
+  migration SQL or recovery.
+- Ran the seed twice and used Prisma-backed database checks for schema, seed values,
+  uniqueness and trigger behavior, plus a live concurrent transaction check.
+- Dropped only `learn2trades_fresh` after validation and verified it no longer exists.
+
+### Files changed
+
+- `memory.txt`
+
+### Tests carried out and results
+
+- Preflight: PASS — MariaDB `12.3.4-MariaDB`, port `3307`; `.env` still pointed to
+  `learn2trades_test`; `learn2trades_fresh` did not exist before this run.
+- Fresh database creation: PASS — empty database created with utf8mb4.
+- `npm run prisma:deploy -w @learn2trades/api`: PASS on the first attempt; initial
+  migration applied from scratch and Prisma reported success.
+- `npm run prisma:seed -w @learn2trades/api`, run 1: PASS.
+- `npm run prisma:seed -w @learn2trades/api`, run 2: PASS.
+- Server/database/port/snapshot-isolation check: PASS — MariaDB 12.3.4, database
+  `learn2trades_fresh`, port 3307, `innodb_snapshot_isolation = 1`.
+- Schema check: PASS — all 21 application tables plus migration metadata use InnoDB and
+  utf8mb4; migration is recorded as applied.
+- Seed checks: PASS — package/GST and bonus amounts match; admin/root settings and
+  Argon2id hashes verify without printing passwords; four root matrix nodes have tiers
+  1–4 and sequence 1; seed reruns produced no duplicates.
+- Constraint checks: PASS — duplicate user ID, referral code, payment gateway reference,
+  webhook event ID, session token, ledger tuple and all three matrix slots were rejected.
+  Duplicate email, mobile and PAN hash values were accepted.
+- Trigger checks: PASS — invalid session ownership and matrix parent/side combinations
+  were rejected; ledger amount edits/deletes were rejected; status/`available_at`
+  updates succeeded.
+- Live transaction concurrency check on the fresh database: PASS — the MariaDB snapshot
+  conflict retried and both concurrent updates persisted.
+- Cleanup: PASS — only `learn2trades_fresh` was dropped and then verified absent.
+- `apps/api/.env` remains configured for `learn2trades_test`; that database and port
+  3306 were not touched. No passwords were printed.
+
+### Decisions
+
+- Used the existing checked-in Prisma migration unchanged for this fresh deploy; no
+  manual SQL or migration recovery was needed.
+- Kept the temporary connection URL in process scope only and performed cleanup after
+  checks, including dropping no database other than the one created for this run.
+
+### Pending
+
+- No checks from this fresh database run remain pending; the temporary database has been
+  removed.
+- Prisma's `package.json#prisma` seed configuration deprecation warning remains
+  non-blocking with Prisma 6.19.3.
+
+## 2026-12-25 — Fix frontend build workflow for workspaces
+
+### Prompt provided
+
+> The "Build frontend" GitHub Actions workflow fails at actions/setup-node@v4 with
+> "Some specified paths were not resolved, unable to cache dependencies". It uses
+> `cache-dependency-path: frontend/package-lock.json`, but we now use an npm workspaces
+> monorepo with one root `package-lock.json` and the web app in `apps/web` (Next.js,
+> previously Vite).
+>
+> Fix the whole workflow in `.github/workflows`: use
+> `cache-dependency-path: package-lock.json`, take the Node version from `.nvmrc`, run
+> `npm ci` at the root, build `packages/shared` before `apps/web`, and remove every old
+> `frontend/` path, including trigger path filters and artifact or output paths. Verify
+> the same commands from a clean install. If the workflow deploys anything, tell me and
+> do not change the deployment without my approval.
+>
+> Update this task build or changes in `memory.txt` in the project folder.
+
+### What was built/changed
+
+- Updated the sole workflow in `.github/workflows` for the npm workspaces monorepo:
+  root install/cache, Node version from `.nvmrc`, and shared-before-web build order.
+- Added push and pull-request path filters for the web app, shared package, root
+  manifests/configuration and this workflow.
+- Updated the artifact name and path for Next.js output at `apps/web/.next`.
+- Confirmed the workflow only builds and uploads an artifact; it has no deployment step.
+
+### Files changed
+
+- `.github/workflows/frontend.yml`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Clean install: PASS — `npm ci` from repository root with Node `v24.14.0` and npm
+  `11.21.1`.
+- `npm run build -w @learn2trades/shared`: PASS.
+- `npm run build -w @learn2trades/web`: PASS; Next.js generated the `.next` output.
+- Workflow path scan: PASS — no `frontend/`, old `frontend-dist`, or deploy references
+  remain in `.github/workflows`.
+- `git diff --check`: PASS.
+- `npm ci` reported 33 audit findings (29 moderate, 4 high) and install-script policy
+  notices; the requested build commands still passed. No dependency changes were made.
+
+### Decisions
+
+- Kept artifact upload because it is not deployment; updated it to the Next.js build
+  output. No deployment configuration was changed.
+- Kept the workflow filename `frontend.yml`; no stale `frontend/` directory paths remain.
+
+### Pending
+
+- No workflow build fixes remain pending.
+- The npm audit findings were outside this workflow task and were not changed.

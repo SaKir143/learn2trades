@@ -5,5 +5,8 @@ dist/
 !.env.example
 coverage/
 *.log
-frontend/.vite/
-backend/prisma/*.db
+.next/
+.turbo/
+.vercel/
+*.tsbuildinfo
+apps/api/prisma/*.db

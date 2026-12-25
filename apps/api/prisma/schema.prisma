@@ -1,0 +1,379 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserStatus {
+  INACTIVE @map("inactive")
+  ACTIVE   @map("active")
+}
+
+enum LedgerEntryStatus {
+  PENDING    @map("pending")
+  AVAILABLE  @map("available")
+  WASHED_OUT @map("washed_out")
+  CANCELLED  @map("cancelled")
+}
+
+enum ContentType {
+  EBOOK @map("ebook")
+  VIDEO @map("video")
+}
+
+enum JobStatus {
+  PENDING   @map("pending")
+  RUNNING   @map("running")
+  COMPLETED @map("completed")
+  FAILED    @map("failed")
+  CANCELLED @map("cancelled")
+}
+
+model User {
+  id                  String               @id @default(cuid()) @db.VarChar(30)
+  userId              String               @unique @map("user_id") @db.VarChar(9)
+  fullName            String               @map("full_name") @db.VarChar(160)
+  mobile              String?              @db.VarChar(16)
+  email               String               @db.VarChar(254)
+  passwordHash        String               @map("password_hash") @db.VarChar(255)
+  referralCode        String               @unique @map("referral_code") @db.VarChar(7)
+  sponsorId           String?              @map("sponsor_id") @db.VarChar(30)
+  level               Int                  @default(0) @db.UnsignedTinyInt
+  status              UserStatus           @default(INACTIVE)
+  mustChangePassword  Boolean              @default(false) @map("must_change_password")
+  createdAt           DateTime             @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt           DateTime             @updatedAt @map("updated_at") @db.DateTime(3)
+  sponsor             User?                @relation("UserSponsors", fields: [sponsorId], references: [id], onDelete: Restrict)
+  referrals           User[]               @relation("UserSponsors")
+  sessions            Session[]
+  passwordResetTokens PasswordResetToken[]
+  orders              Order[]
+  contentAccess       ContentAccess[]
+  ledgerEntries       LedgerEntry[]        @relation("LedgerBeneficiary")
+  matrixNodes         MatrixNode[]
+  kycProfile          KycProfile?
+  withdrawalRequests  WithdrawalRequest[]
+  consents            Consent[]
+  auditLogs           AuditLog[]           @relation("AuditUser")
+
+  @@index([sponsorId])
+  @@index([status, level])
+  @@index([email])
+  @@index([mobile])
+  @@map("users")
+}
+
+model Admin {
+  id                 String     @id @default(cuid()) @db.VarChar(30)
+  name               String     @db.VarChar(160)
+  loginId            String     @unique @map("login_id") @db.VarChar(80)
+  email              String?    @db.VarChar(254)
+  passwordHash       String     @map("password_hash") @db.VarChar(255)
+  totpSecret         String?    @map("totp_secret") @db.VarChar(255)
+  mustChangePassword Boolean    @default(false) @map("must_change_password")
+  createdAt          DateTime   @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt          DateTime   @updatedAt @map("updated_at") @db.DateTime(3)
+  sessions           Session[]
+  auditLogs          AuditLog[] @relation("AuditAdmin")
+
+  @@map("admins")
+}
+
+model Session {
+  id        String    @id @default(cuid()) @db.VarChar(30)
+  tokenHash String    @unique @map("token_hash") @db.Char(64)
+  userId    String?   @map("user_id") @db.VarChar(30)
+  adminId   String?   @map("admin_id") @db.VarChar(30)
+  expiresAt DateTime  @map("expires_at") @db.DateTime(3)
+  revokedAt DateTime? @map("revoked_at") @db.DateTime(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  user      User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  admin     Admin?    @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@index([adminId, expiresAt])
+  @@map("sessions")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid()) @db.VarChar(30)
+  tokenHash String    @unique @map("token_hash") @db.Char(64)
+  userId    String    @map("user_id") @db.VarChar(30)
+  expiresAt DateTime  @map("expires_at") @db.DateTime(3)
+  usedAt    DateTime? @map("used_at") @db.DateTime(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@map("password_reset_tokens")
+}
+
+model Package {
+  id             String           @id @default(cuid()) @db.VarChar(30)
+  level          Int              @unique @db.UnsignedTinyInt
+  name           String           @db.VarChar(80)
+  pricePaise     Int              @map("price_paise") @db.UnsignedInt
+  gstRate        Decimal          @map("gst_rate") @db.Decimal(5, 2)
+  createdAt      DateTime         @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.DateTime(3)
+  orders         Order[]
+  packageContent PackageContent[]
+
+  @@map("packages")
+}
+
+model Order {
+  id            String          @id @default(cuid()) @db.VarChar(30)
+  userId        String          @map("user_id") @db.VarChar(30)
+  packageId     String          @map("package_id") @db.VarChar(30)
+  pricePaise    Int             @map("price_paise") @db.UnsignedInt
+  gstRate       Decimal         @map("gst_rate") @db.Decimal(5, 2)
+  status        String          @default("pending") @db.VarChar(32)
+  createdAt     DateTime        @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt     DateTime        @updatedAt @map("updated_at") @db.DateTime(3)
+  user          User            @relation(fields: [userId], references: [id], onDelete: Restrict)
+  package       Package         @relation(fields: [packageId], references: [id], onDelete: Restrict)
+  payments      Payment[]
+  invoices      Invoice[]
+  refunds       Refund[]
+  contentAccess ContentAccess[]
+  ledgerEntries LedgerEntry[]
+
+  @@index([userId, status])
+  @@index([packageId])
+  @@map("orders")
+}
+
+model Payment {
+  id               String    @id @default(cuid()) @db.VarChar(30)
+  orderId          String    @map("order_id") @db.VarChar(30)
+  gateway          String    @db.VarChar(40)
+  gatewayReference String    @unique @map("gateway_reference") @db.VarChar(191)
+  amountPaise      Int       @map("amount_paise") @db.UnsignedInt
+  status           String    @default("created") @db.VarChar(32)
+  capturedAt       DateTime? @map("captured_at") @db.DateTime(3)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
+  order            Order     @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  refunds          Refund[]
+
+  @@index([orderId, status])
+  @@map("payments")
+}
+
+model WebhookEvent {
+  id          String    @id @default(cuid()) @db.VarChar(30)
+  gateway     String    @db.VarChar(40)
+  eventId     String    @unique @map("event_id") @db.VarChar(191)
+  payload     Json
+  receivedAt  DateTime  @default(now()) @map("received_at") @db.DateTime(3)
+  processedAt DateTime? @map("processed_at") @db.DateTime(3)
+
+  @@index([gateway, receivedAt])
+  @@map("webhook_events")
+}
+
+model Invoice {
+  id          String   @id @default(cuid()) @db.VarChar(30)
+  orderId     String   @map("order_id") @db.VarChar(30)
+  invoiceNo   String   @unique @map("invoice_no") @db.VarChar(80)
+  amountPaise Int      @map("amount_paise") @db.UnsignedInt
+  issuedAt    DateTime @default(now()) @map("issued_at") @db.DateTime(3)
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@map("invoices")
+}
+
+model Refund {
+  id               String   @id @default(cuid()) @db.VarChar(30)
+  orderId          String   @map("order_id") @db.VarChar(30)
+  paymentId        String   @map("payment_id") @db.VarChar(30)
+  gatewayReference String?  @unique @map("gateway_reference") @db.VarChar(191)
+  amountPaise      Int      @map("amount_paise") @db.UnsignedInt
+  status           String   @default("requested") @db.VarChar(32)
+  createdAt        DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  order            Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  payment          Payment  @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@index([paymentId])
+  @@map("refunds")
+}
+
+model ContentItem {
+  id              String           @id @default(cuid()) @db.VarChar(30)
+  type            ContentType
+  title           String           @db.VarChar(200)
+  storageKey      String?          @map("storage_key") @db.VarChar(512)
+  providerAssetId String?          @map("provider_asset_id") @db.VarChar(191)
+  createdAt       DateTime         @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt       DateTime         @updatedAt @map("updated_at") @db.DateTime(3)
+  packageContent  PackageContent[]
+  contentAccess   ContentAccess[]
+
+  @@index([type])
+  @@map("content_items")
+}
+
+model PackageContent {
+  packageId     String      @map("package_id") @db.VarChar(30)
+  contentItemId String      @map("content_item_id") @db.VarChar(30)
+  createdAt     DateTime    @default(now()) @map("created_at") @db.DateTime(3)
+  package       Package     @relation(fields: [packageId], references: [id], onDelete: Restrict)
+  contentItem   ContentItem @relation(fields: [contentItemId], references: [id], onDelete: Restrict)
+
+  @@id([packageId, contentItemId])
+  @@index([contentItemId])
+  @@map("package_content")
+}
+
+model ContentAccess {
+  id              String      @id @default(cuid()) @db.VarChar(30)
+  userId          String      @map("user_id") @db.VarChar(30)
+  orderId         String      @map("order_id") @db.VarChar(30)
+  contentItemId   String      @map("content_id") @db.VarChar(30)
+  firstAccessedAt DateTime    @default(now()) @map("first_accessed_at") @db.DateTime(3)
+  user            User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  order           Order       @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  contentItem     ContentItem @relation(fields: [contentItemId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, orderId, contentItemId])
+  @@index([orderId])
+  @@index([contentItemId])
+  @@map("content_access")
+}
+
+model BonusRule {
+  id            String        @id @default(cuid()) @db.VarChar(30)
+  type          String        @unique @db.VarChar(40)
+  amountPaise   Int           @map("amount_paise") @db.UnsignedInt
+  enabled       Boolean       @default(true)
+  effectiveFrom DateTime      @default(now()) @map("effective_from") @db.DateTime(3)
+  createdAt     DateTime      @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.DateTime(3)
+  ledgerEntries LedgerEntry[]
+
+  @@map("bonus_rules")
+}
+
+model LedgerEntry {
+  id            String            @id @default(cuid()) @db.VarChar(30)
+  beneficiaryId String            @map("beneficiary_id") @db.VarChar(30)
+  type          String            @db.VarChar(40)
+  amountPaise   Int               @map("amount_paise") @db.UnsignedInt
+  sourceOrderId String            @map("source_order_id") @db.VarChar(30)
+  ruleId        String?           @map("rule_id") @db.VarChar(30)
+  status        LedgerEntryStatus @default(PENDING)
+  availableAt   DateTime?         @map("available_at") @db.DateTime(3)
+  reversesId    String?           @map("reverses_id") @db.VarChar(30)
+  createdAt     DateTime          @default(now()) @map("created_at") @db.DateTime(3)
+  beneficiary   User              @relation("LedgerBeneficiary", fields: [beneficiaryId], references: [id], onDelete: Restrict)
+  sourceOrder   Order             @relation(fields: [sourceOrderId], references: [id], onDelete: Restrict)
+  rule          BonusRule?        @relation(fields: [ruleId], references: [id], onDelete: Restrict)
+  reverses      LedgerEntry?      @relation("LedgerReversals", fields: [reversesId], references: [id], onDelete: Restrict)
+  reversedBy    LedgerEntry[]     @relation("LedgerReversals")
+
+  @@unique([sourceOrderId, type, beneficiaryId])
+  @@index([beneficiaryId, status, availableAt])
+  @@index([ruleId])
+  @@index([reversesId])
+  @@map("ledger_entries")
+}
+
+model MatrixNode {
+  id         String       @id @default(cuid()) @db.VarChar(30)
+  tier       Int          @db.UnsignedTinyInt
+  userId     String       @map("user_id") @db.VarChar(30)
+  parentId   String?      @map("parent_id") @db.VarChar(30)
+  side       String?      @db.VarChar(16)
+  sequenceNo Int          @map("sequence_no") @db.UnsignedInt
+  createdAt  DateTime     @default(now()) @map("created_at") @db.DateTime(3)
+  user       User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  parent     MatrixNode?  @relation("MatrixTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children   MatrixNode[] @relation("MatrixTree")
+
+  @@unique([tier, userId])
+  @@unique([tier, parentId, side])
+  @@unique([tier, sequenceNo])
+  @@index([parentId])
+  @@map("matrix_nodes")
+}
+
+model KycProfile {
+  id                   String   @id @default(cuid()) @db.VarChar(30)
+  userId               String   @unique @map("user_id") @db.VarChar(30)
+  panCiphertext        Bytes?   @map("pan_ciphertext") @db.LongBlob
+  bankDataCiphertext   Bytes?   @map("bank_data_ciphertext") @db.LongBlob
+  panHash              String?  @map("pan_hash") @db.Char(64)
+  encryptionKeyVersion String?  @map("encryption_key_version") @db.VarChar(40)
+  createdAt            DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt            DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+  user                 User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([panHash])
+  @@map("kyc_profiles")
+}
+
+model WithdrawalRequest {
+  id          String   @id @default(cuid()) @db.VarChar(30)
+  userId      String   @map("user_id") @db.VarChar(30)
+  amountPaise Int      @map("amount_paise") @db.UnsignedInt
+  status      String   @default("requested") @db.VarChar(32)
+  createdAt   DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, status, createdAt])
+  @@map("withdrawal_requests")
+}
+
+model Consent {
+  id          String   @id @default(cuid()) @db.VarChar(30)
+  userId      String   @map("user_id") @db.VarChar(30)
+  consentType String   @map("consent_type") @db.VarChar(80)
+  version     String   @db.VarChar(80)
+  consentedAt DateTime @default(now()) @map("consented_at") @db.DateTime(3)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, consentType, consentedAt])
+  @@map("consents")
+}
+
+model AuditLog {
+  id           String   @id @default(cuid()) @db.VarChar(30)
+  actorUserId  String?  @map("actor_user_id") @db.VarChar(30)
+  actorAdminId String?  @map("actor_admin_id") @db.VarChar(30)
+  action       String   @db.VarChar(100)
+  entityType   String   @map("entity_type") @db.VarChar(80)
+  entityId     String?  @map("entity_id") @db.VarChar(80)
+  metadata     Json?
+  createdAt    DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  actorUser    User?    @relation("AuditUser", fields: [actorUserId], references: [id], onDelete: SetNull)
+  actorAdmin   Admin?   @relation("AuditAdmin", fields: [actorAdminId], references: [id], onDelete: SetNull)
+
+  @@index([actorUserId, createdAt])
+  @@index([actorAdminId, createdAt])
+  @@index([entityType, entityId])
+  @@map("audit_logs")
+}
+
+model Job {
+  id        String    @id @default(cuid()) @db.VarChar(30)
+  type      String    @db.VarChar(100)
+  payload   Json
+  runAt     DateTime  @default(now()) @map("run_at") @db.DateTime(3)
+  attempts  Int       @default(0) @db.UnsignedInt
+  status    JobStatus @default(PENDING)
+  lockedAt  DateTime? @map("locked_at") @db.DateTime(3)
+  uniqueKey String    @unique @map("unique_key") @db.VarChar(191)
+  lastError String?   @map("last_error") @db.Text
+  createdAt DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
+
+  @@index([status, runAt])
+  @@index([type])
+  @@map("jobs")
+}
