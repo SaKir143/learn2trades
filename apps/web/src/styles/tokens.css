@@ -35,10 +35,10 @@
   --bg-base: #050505;
   --gradient-page: linear-gradient(
     180deg,
-    #5f3e9d 0%,
-    #40296a 25%,
-    #5b3a9c 50%,
-    #3d2769 75%,
+    
+    #5b3a9c 0%,
+    #40296a 20%,
+    #3d2769 50%,
     #1f1435 100%
   );
   --surface: #1c1c1c;
