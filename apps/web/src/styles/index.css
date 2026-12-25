@@ -1234,7 +1234,6 @@ section[id] {
   transition: color var(--transition-ui);
 }
 
-/* Account route placeholders */
 .account-page {
   min-height: 62vh;
   display: grid;
@@ -1257,6 +1256,51 @@ section[id] {
   margin-top: 14px;
   margin-bottom: 24px;
   color: var(--text-body);
+}
+.signup-card {
+  width: min(100%, 620px);
+}
+.signup-sponsor {
+  color: var(--text-body);
+}
+.signup-form {
+  display: grid;
+  gap: 18px;
+}
+.signup-mobile {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-body);
+}
+.signup-consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--text-body);
+}
+.signup-consent input {
+  margin-top: 5px;
+  accent-color: var(--accent);
+}
+.signup-error {
+  color: var(--error);
+}
+.signup-submit,
+.signup-home {
+  justify-self: start;
+}
+.signup-success {
+  display: grid;
+  gap: 10px;
+  margin-block: 20px;
+  color: var(--text-body);
+}
+.signup-success strong {
+  color: var(--text-heading);
+  font-size: 1.5rem;
+  letter-spacing: 0.06em;
 }
 
 @keyframes pulse {
