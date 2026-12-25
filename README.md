@@ -1,31 +1,91 @@
-# Learn 2 Trades landing page
+# Learn 2 Trades
 
-Responsive, static React landing page for Learn 2 Trades. The frontend is built with React 19, Vite, TypeScript, Tailwind CSS 3.4, React Router, and Lucide icons. It makes no backend calls and does not use localStorage.
+Learn 2 Trades is an npm-workspaces monorepo for a Next.js web app, NestJS REST API,
+and shared TypeScript contracts. It targets Node.js 24 LTS, the supported LTS line
+selected for Hostinger Node.js hosting.
 
-## Run locally
+## Requirements
+
+- Node.js 24.x (`.nvmrc`)
+- npm 11 or newer
+- MariaDB 12.3 for database-backed API features (production reported as 12.3.4;
+  Prisma's `mysql` provider)
+
+## Local development
 
 ```powershell
-cd frontend
-npm install
+npm ci
+Copy-Item apps\api\.env.example apps\api\.env
+Copy-Item apps\web\.env.example apps\web\.env.local
 npm run dev
 ```
 
-Create a production build with `npm run build`; Vite writes the static site to `frontend/dist`.
+The web app is at `http://localhost:3000`. The API listens at
+`http://localhost:4000`; its health endpoint is `http://localhost:4000/api/health`.
+Set `DATABASE_URL`, `JWT_ACCESS_SECRET`, and `JWT_REFRESH_SECRET` in `apps/api/.env`.
+The API validates these required variables at startup and identifies missing or
+invalid variable names without printing secret values. The health endpoint does not
+open a database connection.
 
-## Edit landing-page content
+### Local database
 
-Update the copy, package prices, FAQs, launch date, and affiliate information in `frontend/src/content/landing.ts`. The launch date is the `LAUNCH_DATE` constant. Set `SHOW_BONUS_AMOUNTS` to `false` to hide referral bonus figures. Team-bonus amounts are intentionally not shown until confirmed. `ALLOW_LIFETIME_CLAIM` is `false`; keep it false unless a lifetime-access claim is approved.
+Use an empty MariaDB 12.3 development/test database (not production). On Windows,
+start MariaDB from the XAMPP Control Panel or Windows Services and verify
+`SELECT VERSION()` reports MariaDB 12.3. Prisma's `mysql` provider and `mysql://`
+connection URL are used for MariaDB as well. Create the database with `utf8mb4`, set
+its connection string in `apps/api/.env`, and keep phpMyAdmin read-only for inspection:
 
-## Replace the logo
+```sql
+CREATE DATABASE learn2trades_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+```
 
-Replace `frontend/src/assets/logo.svg` to change the logo in the navbar and footer. Keep its file name and dimensions, or update the import in those components. Replace `frontend/public/logo.svg` too if you want the browser favicon to match.
+Then apply the Prisma migration and seed:
 
-## Deploy to Hostinger
+```powershell
+npm run prisma:migrate -w @learn2trades/api
+$env:SEED_ADMIN_PASSWORD = "your-local-test-password"
+$env:SEED_ROOT_MEMBER_PASSWORD = "your-local-test-password"
+npm run prisma:seed -w @learn2trades/api
+```
 
-Build the frontend and upload the **contents** of `frontend/dist` to `public_html`. The `frontend/public/.htaccess` SPA rewrite is copied into `dist` automatically; keep it in `public_html` so referral links such as `https://www.learn2trades.com/abc1234` load the React app and are handled by React Router.
+Set `GST_RATE` in `apps/api/.env` to configure the seed package rate; it defaults to 18. The two seed password variables are required only by the seed, are hashed with
+Argon2id, and are flagged for a forced change when the Part 4 login flow is built.
+Do not put real passwords in source control or prompts.
 
-The login, signup, and referral destinations are presentation placeholders. The account flow, affiliate terms/payouts, and team-bonus amounts still need to be connected or confirmed.
+Keep MariaDB 12.3's `innodb_snapshot_isolation` enabled; the application does not
+change this server setting. To run the opt-in concurrency integration test against
+the local `learn2trades_test` database configured in `apps/api/.env`:
 
-## Standalone HTML copy
+```powershell
+$env:RUN_MARIADB_CONCURRENCY = "1"
+npm run test:mariadb-concurrency -w @learn2trades/api
+Remove-Item Env:RUN_MARIADB_CONCURRENCY
+```
 
-`html/new.html` is a separate, framework-free copy of the landing page. Its stylesheet, theme tokens, logo, Roboto fonts, and interaction script are under `html/assets/`. It can be opened directly or served as a static file. Its content is duplicated rather than generated from the React app, so update both versions when changing landing-page copy or prices.
+## Checks
+
+```powershell
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+`npm run format` formats supported files with Prettier; `npm run format:check` checks
+formatting without changing files.
+
+## Workspaces
+
+- `apps/web`: Next.js, TypeScript, existing Learn 2 Trades landing and account pages.
+- `apps/api`: NestJS API, existing Express route modules, Prisma/MariaDB integration.
+- `packages/shared`: shared schemas and TypeScript contracts.
+
+The web app reads `NEXT_PUBLIC_API_URL` from `apps/web/.env.local`; the default points
+to the local API. The API reads configuration from `apps/api/.env`, validates values
+at startup, uses a consistent JSON error envelope, and logs request method, status,
+and duration without logging paths, query strings, bodies, or personal data.
+
+## Static HTML copy
+
+`html/new.html` remains a separate framework-free copy of the landing page. Update it
+manually when shared landing-page content changes.

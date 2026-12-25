@@ -1,0 +1,28 @@
+{
+  "name": "@learn2trades/web",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "next dev -p 3000",
+    "build": "next build",
+    "typecheck": "next typegen && tsc --noEmit",
+    "start": "next start -p 3000"
+  },
+  "dependencies": {
+    "@learn2trades/shared": "*",
+    "lucide-react": "^1.96.0",
+    "next": "^16.1.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.8"
+  },
+  "devDependencies": {
+    "autoprefixer": "^10.7.1",
+    "@types/node": "^24.10.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "postcss": "^8.5.35",
+    "tailwindcss": "^3.4.17"
+  }
+}

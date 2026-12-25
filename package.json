@@ -1,13 +1,37 @@
 {
-  "name": "learn-fullstack",
+  "name": "learn2trades",
   "private": true,
+  "engines": {
+    "node": ">=24 <25",
+    "npm": ">=11"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
-    "dev": "concurrently -n frontend,backend -c cyan,yellow \"npm run dev --prefix frontend\" \"npm run dev --prefix backend\"",
-    "build": "npm run build --prefix frontend && npm run build --prefix backend",
-    "build:frontend": "npm run build --prefix frontend",
-    "build:backend": "npm run build --prefix backend"
+    "dev": "concurrently -n web,api -c cyan,yellow \"npm run dev -w @learn2trades/web\" \"npm run dev -w @learn2trades/api\"",
+    "build": "npm run build -w @learn2trades/shared && npm run build -w @learn2trades/api && npm run build -w @learn2trades/web",
+    "lint": "eslint . && npm run format:check",
+    "format": "prettier --write \"apps/**/*.{js,cjs,mjs,ts,tsx,json,css,md}\" \"packages/**/*.{js,cjs,mjs,ts,tsx,json,css,md}\" \"*.{json,md,mjs,cjs}\" .github/copilot-instructions.md",
+    "format:check": "prettier --check \"apps/**/*.{js,cjs,mjs,ts,tsx,json,css,md}\" \"packages/**/*.{js,cjs,mjs,ts,tsx,json,css,md}\" \"*.{json,md,mjs,cjs}\" .github/copilot-instructions.md",
+    "typecheck": "npm run build -w @learn2trades/shared && npm run prisma:generate -w @learn2trades/api && npm run typecheck -w @learn2trades/api && npm run typecheck -w @learn2trades/web",
+    "test": "jest --runInBand",
+    "test:watch": "jest --watch",
+    "start:web": "npm run start -w @learn2trades/web",
+    "start:api": "npm run start -w @learn2trades/api"
   },
   "devDependencies": {
-    "concurrently": "^9.2.1"
+    "@types/jest": "^30.0.0",
+    "@eslint/js": "^9.39.0",
+    "@swc/core": "^1.15.3",
+    "@swc/jest": "^0.2.39",
+    "concurrently": "^9.2.1",
+    "eslint": "^9.39.0",
+    "globals": "^16.5.0",
+    "jest": "^30.2.0",
+    "prettier": "^3.6.2",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.46.4"
   }
 }
