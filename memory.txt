@@ -600,3 +600,59 @@
   removed.
 - Prisma's `package.json#prisma` seed configuration deprecation warning remains
   non-blocking with Prisma 6.19.3.
+
+## 2026-12-25 — Fix frontend build workflow for workspaces
+
+### Prompt provided
+
+> The "Build frontend" GitHub Actions workflow fails at actions/setup-node@v4 with
+> "Some specified paths were not resolved, unable to cache dependencies". It uses
+> `cache-dependency-path: frontend/package-lock.json`, but we now use an npm workspaces
+> monorepo with one root `package-lock.json` and the web app in `apps/web` (Next.js,
+> previously Vite).
+>
+> Fix the whole workflow in `.github/workflows`: use
+> `cache-dependency-path: package-lock.json`, take the Node version from `.nvmrc`, run
+> `npm ci` at the root, build `packages/shared` before `apps/web`, and remove every old
+> `frontend/` path, including trigger path filters and artifact or output paths. Verify
+> the same commands from a clean install. If the workflow deploys anything, tell me and
+> do not change the deployment without my approval.
+>
+> Update this task build or changes in `memory.txt` in the project folder.
+
+### What was built/changed
+
+- Updated the sole workflow in `.github/workflows` for the npm workspaces monorepo:
+  root install/cache, Node version from `.nvmrc`, and shared-before-web build order.
+- Added push and pull-request path filters for the web app, shared package, root
+  manifests/configuration and this workflow.
+- Updated the artifact name and path for Next.js output at `apps/web/.next`.
+- Confirmed the workflow only builds and uploads an artifact; it has no deployment step.
+
+### Files changed
+
+- `.github/workflows/frontend.yml`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Clean install: PASS — `npm ci` from repository root with Node `v24.14.0` and npm
+  `11.21.1`.
+- `npm run build -w @learn2trades/shared`: PASS.
+- `npm run build -w @learn2trades/web`: PASS; Next.js generated the `.next` output.
+- Workflow path scan: PASS — no `frontend/`, old `frontend-dist`, or deploy references
+  remain in `.github/workflows`.
+- `git diff --check`: PASS.
+- `npm ci` reported 33 audit findings (29 moderate, 4 high) and install-script policy
+  notices; the requested build commands still passed. No dependency changes were made.
+
+### Decisions
+
+- Kept artifact upload because it is not deployment; updated it to the Next.js build
+  output. No deployment configuration was changed.
+- Kept the workflow filename `frontend.yml`; no stale `frontend/` directory paths remain.
+
+### Pending
+
+- No workflow build fixes remain pending.
+- The npm audit findings were outside this workflow task and were not changed.
