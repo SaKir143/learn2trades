@@ -19,17 +19,17 @@ function PageShell({ eyebrow, title, detail }: { eyebrow: string; title: string;
   );
 }
 
-type SessionResult = {
+export type SessionResult = {
   role: "member" | "admin";
   loginId: string;
 };
 
-function apiBase() {
+export function apiBase() {
   const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
   return apiUrl.replace(/\/$/, "");
 }
 
-async function fetchCsrf() {
+export async function fetchCsrf() {
   const response = await fetch(`${apiBase()}/auth/csrf`, { credentials: "include" });
   const result: unknown = await response.json();
   if (
@@ -44,7 +44,7 @@ async function fetchCsrf() {
   return result.csrfToken;
 }
 
-async function fetchSession(): Promise<SessionResult | null> {
+export async function fetchSession(): Promise<SessionResult | null> {
   const meResponse = await fetch(`${apiBase()}/auth/me`, { credentials: "include" });
   if (meResponse.ok) {
     const result: unknown = await meResponse.json();
@@ -145,6 +145,15 @@ function PlaceholderPage({ requiredRole }: { requiredRole: "member" | "admin" })
         <p className="eyebrow">Welcome</p>
         <h1>Welcome</h1>
         <p className="placeholder-login-id">Login ID: {session.loginId}</p>
+        {requiredRole === "member" ? (
+          <Link className="button button--secondary" to="/dashboard/packages">
+            View packages
+          </Link>
+        ) : (
+          <Link className="button button--secondary" to="/admin/content">
+            Manage content
+          </Link>
+        )}
         <button className="button button--primary" type="button" onClick={logout}>
           Logout
         </button>

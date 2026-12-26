@@ -222,7 +222,7 @@ model ContentItem {
 
 model PackageContent {
   packageId     String      @map("package_id") @db.VarChar(30)
-  contentItemId String      @map("content_item_id") @db.VarChar(30)
+  contentItemId String      @unique @map("content_item_id") @db.VarChar(30)
   createdAt     DateTime    @default(now()) @map("created_at") @db.DateTime(3)
   package       Package     @relation(fields: [packageId], references: [id], onDelete: Restrict)
   contentItem   ContentItem @relation(fields: [contentItemId], references: [id], onDelete: Restrict)

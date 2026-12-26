@@ -58,6 +58,28 @@ Both commands are restricted to the local `learn2trades_test` database on port
 `3307`. The empty-database migration command creates and removes only
 `learn2trades_auth_empty`.
 
+### Packages and content management
+
+Members can view every package, its full GST-inclusive price, included material titles,
+and their next eligible package at `/dashboard/packages`. Admins manage materials at
+`/admin/content`; all management endpoints require an admin access token and CSRF
+protection. eBooks must be valid PDFs up to 20 MB, and videos must be valid MP4 or WebM
+files up to 500 MB. Each material can belong to only one package. Package eBook
+allowances are Starter 3, Intern 6, Explorer 3, and Mastery 6; videos can only be
+assigned to Explorer or Mastery.
+
+Development and tests use local fake private-storage and video-provider adapters. They
+store opaque keys/IDs and do not expose public URLs. Uploads are disabled in production
+until real private S3-compatible and streaming-provider adapters are configured.
+To run the MariaDB-backed content upload, assignment, authorization, and package
+eligibility tests against the local `learn2trades_test` database:
+
+```powershell
+$env:RUN_MARIADB_CONTENT = "1"
+npm run test:mariadb-content -w @learn2trades/api
+Remove-Item Env:RUN_MARIADB_CONTENT
+```
+
 ### Local database
 
 Use an empty MariaDB 12.3 development/test database (not production). On Windows,

@@ -1475,3 +1475,93 @@
 ### Pending
 
 - No implementation or verification remains pending.
+
+## 2026-12-26 — Part 5 packages and content management
+
+### Prompt provided
+
+> Build admin content management and the member package page. Give Starter 3 eBooks,
+> Intern 6 eBooks, Explorer videos + 3 eBooks, and Mastery videos + 6 eBooks. Admins
+> upload eBooks to private S3-compatible storage and videos to a streaming provider
+> through adapter interfaces, then assign them to packages. Validate type and size,
+> never expose public file URLs, and make only level + 1 purchasable. Use development
+> fakes because real providers are not configured. Test valid, oversized, and
+> wrong-type uploads, package assignments, role permissions, URL exposure, and purchase
+> eligibility. Do not commit or push.
+
+### What was built/changed
+
+- Added admin content APIs and `/admin/content` for upload, package assignment, and
+  assignment removal; endpoints require an admin role and CSRF protection for writes.
+- Added private eBook storage and protected-video adapter interfaces with development
+  fakes that retain files outside the public web root and return only opaque keys/IDs.
+  Production uploads return an explicit unavailable error until real adapters are
+  configured.
+- Validated PDF, MP4, and WebM MIME type, extension, file signature, title, and size
+  (20 MB eBooks, 500 MB videos). Enforced one package per material, eBook allowances
+  of 3/6/3/6, and videos only on Explorer or Mastery.
+- Added `/dashboard/packages` with every package's full GST-inclusive price, material
+  titles, and server-calculated purchase eligibility for exactly level + 1.
+- Added a database uniqueness migration and documented routes, limits, fake adapters,
+  and the MariaDB test command.
+
+### Files changed
+
+- `README.md`
+- `apps/api/package.json`
+- `apps/api/prisma/schema.prisma`
+- `apps/api/prisma/migrations/20261226110300_part5_content_management/migration.sql`
+- `apps/api/src/main.ts`
+- `apps/api/src/middleware/csrf.ts`
+- `apps/api/src/routes/auth.ts`
+- `apps/api/src/routes/content.ts`
+- `apps/api/src/routes/content.integration.spec.ts`
+- `apps/api/src/services/content.ts`
+- `apps/api/src/services/content.spec.ts`
+- `apps/web/src/App.tsx`
+- `apps/web/src/site-pages/AccountPages.tsx`
+- `apps/web/src/site-pages/ContentPages.tsx`
+- `apps/web/src/styles/index.css`
+- `package-lock.json`
+- `memory.txt`
+
+### Tests carried out and results
+
+- MariaDB content suite: PASS — 6 tests. It uploaded valid, oversized, and
+  wrong-type files; assigned the required material counts to each package; rejected
+  cross-package assignment, excess eBooks, and videos on basic packages; confirmed
+  members cannot read or write admin content; checked that API responses contain no
+  public URLs or storage/provider identifiers; and checked level 0 through 4 purchase
+  eligibility.
+- MariaDB auth regression suite: PASS — 12 tests.
+- Full Jest suite: PASS — 57 passed; 16 opt-in integration tests skipped.
+- Empty MariaDB migration test: PASS — 22 tables created, including the Part 5 index
+  migration.
+- Part 5 migration deployed to local MariaDB 12.3 `learn2trades_test`: PASS; verified
+  the unique `package_content.content_item_id` index and migration record.
+- API TypeScript typecheck and Nest build: PASS.
+- Web TypeScript typecheck: PASS.
+- Repository lint and formatting checks: PASS.
+- Browser checks: PASS; logged-out visits to `/dashboard/packages` and
+  `/admin/content` redirect to `/login`.
+- `git diff --check`: PASS. No dev server was started by this task; no commit or push
+  was performed.
+- Prisma client generation was attempted but failed with Windows `EPERM` while
+  replacing the query-engine DLL. API typecheck and Nest compilation succeeded; the
+  schema migration was applied and integration tests passed.
+
+### Decisions
+
+- Only the package's defined eBook allowance is assignable; videos are allowed only
+  for Explorer and Mastery, with no unrequested video count imposed.
+- The next package is surfaced as purchase-eligible in the API and UI; payment
+  checkout remains out of scope for Part 5 and belongs to Part 6.
+- Upload limits are 20 MB for eBooks and 500 MB for videos. No public URLs are stored
+  or returned by the content-management/member-package APIs.
+
+### Pending
+
+- Configure and implement real private S3-compatible storage and streaming-provider
+  adapters before production uploads.
+- Retry Prisma client generation when the Windows query-engine DLL is not in use.
+- Payment checkout is pending Part 6.

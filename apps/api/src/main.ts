@@ -7,6 +7,7 @@ import { ConfigService } from "@nestjs/config";
 import { AppModule } from "./app.module";
 import { HttpExceptionFilter } from "./filters/http-exception.filter";
 import { authRouter } from "./routes/auth.js";
+import { adminContentRouter, memberPackagesRouter } from "./routes/content.js";
 import { ebooksRouter } from "./routes/ebooks.js";
 import { healthRouter } from "./routes/health.js";
 import { jobsRouter } from "./routes/jobs.js";
@@ -39,6 +40,8 @@ async function bootstrap() {
   server.use("/health", healthRouter);
   server.use("/api/auth", authRouter);
   server.use("/auth", authRouter);
+  server.use("/api/admin/content", adminContentRouter);
+  server.use("/api/packages", memberPackagesRouter);
   server.use("/jobs", jobsRouter);
   server.use("/ebooks", ebooksRouter);
   server.use(errorHandler);

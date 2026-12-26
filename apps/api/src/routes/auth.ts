@@ -8,6 +8,7 @@ import { prisma } from "../lib/prisma.js";
 import { sendApiError } from "../middleware/error.js";
 import { createRateLimiter } from "../middleware/rate-limit.js";
 import { requireAuth, requireAdmin, type AuthRequest } from "../middleware/auth.js";
+import { requireCsrf } from "../middleware/csrf.js";
 import {
   findActiveReferralSponsor,
   InvalidRegistrationError,
@@ -86,20 +87,6 @@ function csrfCookieOptions() {
     path: "/",
     maxAge: 15 * 60 * 1000,
   };
-}
-
-function requireCsrf(
-  request: import("express").Request,
-  response: import("express").Response,
-  next: import("express").NextFunction,
-) {
-  const cookieToken = request.cookies.csrf_token as string | undefined;
-  const headerToken = request.headers["x-csrf-token"];
-  if (!cookieToken || typeof headerToken !== "string" || cookieToken !== headerToken) {
-    sendApiError(response, 403, "Invalid CSRF token");
-    return;
-  }
-  next();
 }
 
 authRouter.get("/referrals/:code", referralLookupRateLimit, async (request, response, next) => {

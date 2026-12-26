@@ -3,6 +3,7 @@ import { Footer } from "./components/Footer";
 import { ApiHealth } from "./components/ApiHealth";
 import { Navbar } from "./components/Navbar";
 import { LandingPage } from "./site-pages/Landing";
+import { AdminContentManagementPage, MemberPackagesPage } from "./site-pages/ContentPages";
 import {
   AdminPlaceholderPage,
   DashboardPlaceholderPage,
@@ -31,7 +32,9 @@ function AppLayout() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/signup" element={<SignupRoute />} />
         <Route path="/dashboard" element={<DashboardPlaceholderPage />} />
+        <Route path="/dashboard/packages" element={<MemberPackagesPage />} />
         <Route path="/admin" element={<AdminPlaceholderPage />} />
+        <Route path="/admin/content" element={<AdminContentManagementPage />} />
         <Route path="/:code" element={<ReferralRoute />} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
