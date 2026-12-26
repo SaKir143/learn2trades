@@ -1565,3 +1565,142 @@
   adapters before production uploads.
 - Retry Prisma client generation when the Windows query-engine DLL is not in use.
 - Payment checkout is pending Part 6.
+
+## 2026-12-26
+
+### Prompt provided
+
+- "the icons are not visible, fix it"
+
+### What was built/changed
+
+- Added the missing local SVG assets used by the dashboard, including the bookmark
+  filled state, so visible icons render and bookmark toggling retains its existing
+  behavior.
+
+### Files changed
+
+- `html/assets/icons/save.svg`
+- `html/assets/icons/Notification.svg`
+- `html/assets/icons/acadamic.svg`
+- `html/assets/icons/ilts.svg`
+- `html/assets/icons/web.svg`
+- `html/assets/icons/bookmark-select.svg`
+- `html/assets/icons/bookmark-fill.svg`
+- `html/assets/icons/home-Arrow.svg`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Verified all eight SVG files parse as XML and have explicit 24x24 dimensions.
+- Verified the dashboard's referenced icon filenames are present under
+  `html/assets/icons`.
+
+### Decisions
+
+- Kept the dashboard markup and its existing relative asset URLs unchanged; supplied
+  the missing local icon files rather than adding an external icon dependency.
+
+### Pending
+
+- None.
+
+## 2026-12-27 — Responsive page container
+
+### Prompt provided
+
+- "in all html pages, note the red marked area. actually the container is fixed in
+  size, i need to fix it as it should be responsible"
+
+### What was built/changed
+
+- Removed the 425px maximum width from shared app containers so they expand to the
+  available viewport width.
+- Made the fixed bottom navigation fill the viewport with the app.
+
+### Files changed
+
+- `html/assets/css/custom-styles.css`
+- `html/js/navbar.js`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Verified all 12 app HTML pages use the shared stylesheet and the responsive
+  container override.
+- Verified the bottom navigation CSS and injected markup allow 100% width.
+- `git diff --check`: PASS.
+
+### Decisions
+
+- Applied the fix through the shared stylesheet and navbar script rather than editing
+  each page individually.
+
+### Pending
+
+- None.
+
+## 2026-12-26 — Bottom menu icon follow-up
+
+### Prompt provided
+
+- "menu icons are also not visible"
+
+### What was built/changed
+
+- Added the five missing local SVG assets used by the injected bottom navigation:
+  Home, Courses, Search, Messages, and Profile.
+
+### Files changed
+
+- `html/assets/icons/home.svg`
+- `html/assets/icons/course.svg`
+- `html/assets/icons/Search.svg`
+- `html/assets/icons/message.svg`
+- `html/assets/icons/user.svg`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Verified all five bottom-menu asset URLs resolve under `html/assets/icons`.
+- Verified the new SVG files parse as XML and have explicit 24x24 dimensions.
+- `git diff --check`: PASS.
+
+### Decisions
+
+- Kept the menu's existing markup and local relative URLs unchanged.
+
+### Pending
+
+- None.
+
+## 2026-12-27
+
+### Prompt provided
+
+- "i have placed 4 tiles, but only 2 are visible. i need 2 tiles in a row"
+
+### What was built/changed
+
+- Changed the affiliate bonus tiles from a horizontally scrolling row to a two-column
+  grid, keeping all four tiles visible in two rows.
+
+### Files changed
+
+- `html/affiliate.html`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Verified the page has four bonus tiles inside a `grid-cols-2` container.
+- Verified the generated stylesheet includes the `grid`, `grid-cols-2`, and `gap-3`
+  utilities.
+- `git diff --check`: PASS.
+
+### Decisions
+
+- Kept the existing card appearance and spacing while removing horizontal scrolling.
+
+### Pending
+
+- None.
