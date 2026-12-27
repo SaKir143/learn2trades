@@ -182,13 +182,41 @@ integrationSuite("Part 5 package content on MariaDB 12.3", () => {
   it("assigns separate materials to all packages and exposes only purchase eligibility", async () => {
     const ebookCounts = [3, 6, 3, 6];
     const createdByLevel = new Map<number, string[]>();
+    const existingByLevel = new Map<number, Array<{ id: string; type: ContentType }>>();
+    const createdTitles: string[] = [];
+    let explorerVideoId = "";
+    const initialPackages = await prisma.package.findMany({
+      orderBy: { level: "asc" },
+      select: {
+        level: true,
+        packageContent: {
+          select: { contentItem: { select: { id: true, type: true } } },
+        },
+      },
+    });
+    for (const item of initialPackages) {
+      existingByLevel.set(
+        item.level,
+        item.packageContent.map(({ contentItem }) => ({
+          id: contentItem.id,
+          type: contentItem.type,
+        })),
+      );
+    }
+
     for (const level of [1, 2, 3, 4]) {
-      const ids: string[] = [];
-      for (let index = 0; index < (ebookCounts[level - 1] ?? 0); index += 1) {
+      const existing = existingByLevel.get(level) ?? [];
+      const ids = existing.map(({ id }) => id);
+      const existingEbookCount = existing.filter(({ type }) => type === ContentType.EBOOK).length;
+      if (existingEbookCount > (ebookCounts[level - 1] ?? 0)) {
+        throw new Error(`Package ${level} already exceeds its eBook allowance`);
+      }
+      for (let index = existingEbookCount; index < (ebookCounts[level - 1] ?? 0); index += 1) {
+        const title = `Package ${level} eBook ${index + 1}`;
         const response = await upload(
           adminToken,
           "EBOOK",
-          `Package ${level} eBook ${index + 1}`,
+          title,
           `package-${level}-${index + 1}.pdf`,
           "application/pdf",
           Buffer.from("%PDF-1.7\ncontent"),
@@ -196,15 +224,17 @@ integrationSuite("Part 5 package content on MariaDB 12.3", () => {
         expect(response.status).toBe(201);
         const item = (await response.json()) as { id: string };
         createdContentIds.push(item.id);
+        createdTitles.push(title);
         ids.push(item.id);
         const assigned = await assign(adminToken, item.id, level);
         expect(assigned.status).toBe(201);
       }
       if (level >= 3) {
+        const title = `Package ${level} sample video`;
         const video = await upload(
           adminToken,
           "VIDEO",
-          `Package ${level} sample video`,
+          title,
           `package-${level}.mp4`,
           "video/mp4",
           Buffer.from([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]),
@@ -212,7 +242,9 @@ integrationSuite("Part 5 package content on MariaDB 12.3", () => {
         expect(video.status).toBe(201);
         const item = (await video.json()) as { id: string };
         createdContentIds.push(item.id);
+        createdTitles.push(title);
         ids.push(item.id);
+        if (level === 3) explorerVideoId = item.id;
         const assigned = await assign(adminToken, item.id, level);
         expect(assigned.status).toBe(201);
       }
@@ -221,7 +253,7 @@ integrationSuite("Part 5 package content on MariaDB 12.3", () => {
 
     const assignedElsewhere = await assign(adminToken, createdByLevel.get(1)![0]!, 2);
     expect(assignedElsewhere.status).toBe(409);
-    const videoAssignedToBasicPackage = await assign(adminToken, createdByLevel.get(3)![3]!, 2);
+    const videoAssignedToBasicPackage = await assign(adminToken, explorerVideoId, 2);
     expect(videoAssignedToBasicPackage.status).toBe(400);
     const extraEbook = await upload(
       adminToken,
@@ -286,7 +318,7 @@ integrationSuite("Part 5 package content on MariaDB 12.3", () => {
     expect(adminListResponse.status).toBe(200);
     const adminList = await adminListResponse.text();
     expect(adminList).not.toMatch(/https?:\/\/|storageKey|providerAssetId/);
-    expect(adminList).toContain("Package 1 eBook 1");
+    expect(adminList).toContain(createdTitles[0]);
     expect(adminList).toContain("Package 4 sample video");
   });
 });

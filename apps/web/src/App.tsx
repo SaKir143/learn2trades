@@ -3,7 +3,11 @@ import { Footer } from "./components/Footer";
 import { ApiHealth } from "./components/ApiHealth";
 import { Navbar } from "./components/Navbar";
 import { LandingPage } from "./site-pages/Landing";
-import { AdminContentManagementPage, MemberPackagesPage } from "./site-pages/ContentPages";
+import {
+  AdminContentManagementPage,
+  MemberLibraryPage,
+  MemberPackagesPage,
+} from "./site-pages/ContentPages";
 import {
   AdminPaymentSettingsPage,
   AdminQrTopUpsPage,
@@ -38,6 +42,7 @@ function AppLayout() {
         <Route path="/signup" element={<SignupRoute />} />
         <Route path="/dashboard" element={<DashboardPlaceholderPage />} />
         <Route path="/dashboard/packages" element={<MemberPackagesPage />} />
+        <Route path="/dashboard/library" element={<MemberLibraryPage />} />
         <Route path="/dashboard/wallet" element={<MemberWalletPage />} />
         <Route path="/admin" element={<AdminPlaceholderPage />} />
         <Route path="/admin/content" element={<AdminContentManagementPage />} />

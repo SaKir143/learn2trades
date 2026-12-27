@@ -263,11 +263,11 @@ model PackageContent {
 model ContentAccess {
   id              String      @id @default(cuid()) @db.VarChar(30)
   userId          String      @map("user_id") @db.VarChar(30)
-  orderId         String      @map("order_id") @db.VarChar(30)
+  orderId         String?     @map("order_id") @db.VarChar(30)
   contentItemId   String      @map("content_id") @db.VarChar(30)
   firstAccessedAt DateTime    @default(now()) @map("first_accessed_at") @db.DateTime(3)
   user            User        @relation(fields: [userId], references: [id], onDelete: Restrict)
-  order           Order       @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  order           Order?      @relation(fields: [orderId], references: [id], onDelete: Restrict)
   contentItem     ContentItem @relation(fields: [contentItemId], references: [id], onDelete: Restrict)
 
   @@unique([userId, orderId, contentItemId])

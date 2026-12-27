@@ -8,7 +8,8 @@ import { AppModule } from "./app.module";
 import { HttpExceptionFilter } from "./filters/http-exception.filter";
 import { authRouter } from "./routes/auth.js";
 import { adminContentRouter, memberPackagesRouter } from "./routes/content.js";
-import { ebooksRouter } from "./routes/ebooks.js";
+import { ebooksRouter, videosRouter } from "./routes/ebooks.js";
+import { memberLibraryRouter } from "./routes/library.js";
 import { healthRouter } from "./routes/health.js";
 import { jobsRouter } from "./routes/jobs.js";
 import { adminWalletRouter, memberWalletRouter } from "./routes/wallets.js";
@@ -43,10 +44,12 @@ async function bootstrap() {
   server.use("/auth", authRouter);
   server.use("/api/admin/content", adminContentRouter);
   server.use("/api/packages", memberPackagesRouter);
+  server.use("/api/library", memberLibraryRouter);
   server.use("/api/wallets", memberWalletRouter);
   server.use("/api/admin/wallets", adminWalletRouter);
   server.use("/jobs", jobsRouter);
   server.use("/ebooks", ebooksRouter);
+  server.use("/videos", videosRouter);
   server.use(errorHandler);
 
   app.useGlobalFilters(new HttpExceptionFilter());

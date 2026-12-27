@@ -2023,3 +2023,217 @@
 ### Pending
 
 - None.
+
+## 2026-12-27 — Part 7 member library and protected access
+
+### Prompt provided
+
+> Build the member library for materials in every activated, non-refunded package;
+> grant access to the activated member, not the payer. Watermark eBooks with the
+> member's User ID, issue short-lived download links and signed expiring video
+> playback. Warn during the 24-hour refund period; on confirmation, record
+> `content_access` before issuing links. Check ownership on every request and use the
+> fake storage/video adapters. Test ownership, payer denial, cross-member IDs, expired
+> links, watermarks, warning/cancel, and record-before-link using the test database.
+
+### What was built/changed
+
+- Added the member library API and `/dashboard/library`, listing content from the
+  member's paid, activated, non-refunded package orders. Payer identity does not grant
+  entitlement.
+- Added a confirmation flow that does not write on warning/cancel. On confirmation,
+  an order-row lock protects the entitlement check and `content_access` insert; the
+  signed link is generated only after the transaction commits.
+- Added five-minute signed eBook download and video playback endpoints. Each request
+  verifies the signature, expiry, authenticated member, current package ownership,
+  and access record. eBook PDFs receive a visible User ID watermark and matching PDF
+  subject metadata.
+- Extended the development/test fake private-storage and video adapters to read the
+  private files. Added focused MariaDB integration coverage and documented library
+  routes/testing.
+- Adjusted the Part 5 content integration fixture to preserve and account for
+  pre-existing package assignments in the test database rather than assuming packages
+  start empty.
+
+### Files changed
+
+- `README.md`
+- `memory.txt`
+- `apps/api/package.json`
+- `apps/api/scripts/test-library-mariadb.mjs`
+- `apps/api/src/main.ts`
+- `apps/api/src/routes/content.integration.spec.ts`
+- `apps/api/src/routes/ebooks.ts`
+- `apps/api/src/routes/library.integration.spec.ts`
+- `apps/api/src/routes/library.ts`
+- `apps/api/src/services/content.ts`
+- `apps/api/src/services/library.ts`
+- `apps/web/src/App.tsx`
+- `apps/web/src/site-pages/AccountPages.tsx`
+- `apps/web/src/site-pages/ContentPages.tsx`
+- `package-lock.json`
+
+### Tests carried out and results
+
+- MariaDB 12.3 `learn2trades_test` Part 7 library integration: PASS — 4 tests for
+  recipient ownership, payer and other-member denial, refunded-order exclusion,
+  warning/cancel without access rows, access persistence, watermarked PDF, signed
+  playback, and expired links.
+- MariaDB content-management regression: PASS — 2 suites, 6 tests. Existing test
+  assignments were retained.
+- Repository Jest suite: PASS — 62 passed, 22 opt-in tests skipped.
+- API and web typechecks: PASS. API and web production builds: PASS.
+- ESLint on changed API/web source: PASS. Prettier and `git diff --check`: PASS.
+- Test HTTP server closed after completion. No development server was started; no
+  commit or push was made.
+
+### Decisions
+
+- Signed access links expire after five minutes and still require an authenticated
+  session for the activated member; the token alone does not grant access.
+- The first material access closes the refund opportunity for the entire order, so
+  other materials in that same order do not repeat the warning. Canceling the warning
+  leaves `content_access` unchanged.
+- Kept deployment adapters out of scope; the project continues to require real
+  private-storage and streaming-provider adapters before production content access.
+
+### Pending
+
+- Configure production private S3-compatible storage and a real video streaming
+  provider before enabling production content delivery.
+
+## 2026-12-27 — Root member library access
+
+### Prompt provided
+
+> Investigate why seeded root `LT0000001` sees no library materials. Check its level,
+> activation records, and package assignments before changing code. Root is Mastery
+> without an activation order and must see materials assigned across all packages,
+> without a refund warning or refund right. Do not create fake orders, bonuses, or
+> wallet entries. Preserve other members' ownership rules; test root and an activated
+> member against the test database; stop dev servers; do not commit or push.
+
+### What was built/changed
+
+- Confirmed `LT0000001` is active at level 4 with no orders. The library previously
+  listed only packages joined through paid activation orders, so this seeded root
+  could not pass the entitlement query.
+- Found actual package assignments in `learn2trades_test`: Starter has `TradeX`
+  (eBook), Intern has none, Explorer has `Text` (video), and Mastery has none.
+- Added a root-only library entitlement for active Mastery account `LT0000001` to list
+  all currently assigned package materials, with no activation date or refund warning.
+  Other accounts remain order-entitled.
+- Made `content_access.order_id` nullable so root downloads/playback can still be
+  audited without inventing an order. Root access is revalidated against current
+  package assignments and records do not create an order, bonus, wallet entry, or
+  refund right.
+- Added test coverage for root listing/access/watermark and an activated member's
+  restricted package access. Test-only Intern and Mastery materials are cleaned up
+  after the tests; no actual materials were fabricated or left assigned.
+- Updated README to document the root exception and the currently empty packages.
+
+### Files changed
+
+- `README.md`
+- `memory.txt`
+- `apps/api/prisma/schema.prisma`
+- `apps/api/prisma/migrations/20261227184000_root_library_access/migration.sql`
+- `apps/api/src/services/library.ts`
+- `apps/api/src/routes/library.integration.spec.ts`
+- `apps/web/src/site-pages/ContentPages.tsx`
+
+### Tests carried out and results
+
+- MariaDB 12.3 `learn2trades_test` library integration: PASS — 5 tests, including
+  seeded root with no orders, order-less access record, no refund warning, no
+  synthetic order/bonus/wallet entry, and activated-member ownership.
+- MariaDB content regression: PASS — 2 suites, 6 tests.
+- Empty-database migrations: PASS — 26 tables and the new migration applied.
+- Repository Jest suite: PASS — 62 passed, 23 opt-in tests skipped.
+- API/web typechecks and production builds: PASS. Changed-source ESLint: PASS.
+- Prisma schema formatting, supported-file Prettier checks, and `git diff --check`:
+  PASS.
+- Stopped project web/API servers (ports 3000 and 4000); test HTTP server closed.
+  No commit or push was made.
+
+### Decisions
+
+- Root status is restricted to the seeded `LT0000001` identity at active Mastery
+  level; other level-4 members keep existing activation-based ownership.
+- Root access uses `content_access` with a null order reference. No fake business
+  transactions are created.
+- Root can see all material currently assigned across packages, but Intern and
+  Mastery currently have no assigned materials in the test database. Admins must
+  assign real content before those packages can display materials.
+
+### Pending
+
+- Assign real materials to Intern and Mastery if they should contain content.
+
+## 2026-12-27 — Custom library video player
+
+### Prompt provided
+
+> Replace the library's native video controls with play/pause, seeking, and volume
+> (mute plus slider); disable downloads, playback speed, picture-in-picture,
+> fullscreen, casting, and remote playback; block the context menu; renew expired
+> signed playback and resume at the same position; keep ownership and content access
+> rules. Add a configurable, semi-transparent Learn2TradeX watermark that moves
+> slowly, stays inside the video and never blocks controls. Show the logged-in
+> member's User ID next to the brand. Test on desktop and a 390px mobile screen,
+> stop dev servers, update memory, and do not commit or push.
+
+### What was built/changed
+
+- Added the inline custom video player, keyboard-accessible controls, iPhone volume
+  slider hiding, context-menu prevention, and signed-link expiry recovery that
+  restores playback position and play state.
+- Added a single-value watermark setting and animated, non-interactive overlay that
+  stays within the video stage.
+- Displayed the member User ID beside the brand and closed the refund warning after
+  confirmed access.
+- Allowed signed video responses to be embedded cross-origin by the configured
+  frontend while preserving credentialed CORS and the existing signed ownership
+  checks.
+
+### Files changed
+
+- `apps/web/src/site-pages/ContentPages.tsx`
+- `apps/web/src/components/Navbar.tsx`
+- `apps/web/src/styles/index.css`
+- `apps/api/src/routes/ebooks.ts`
+- `apps/api/src/routes/library.integration.spec.ts`
+- `apps/web/next-env.d.ts` (updated by Next.js type generation)
+- `memory.txt`
+
+### Tests carried out and results
+
+- MariaDB library integration: PASS — 5 tests, including the video response security
+  header assertion.
+- API and web typechecks: PASS. Changed-source ESLint and Prettier: PASS. Web
+  production build: PASS.
+- Browser test with a mock member session and generated MP4 fixture: PASS — warning
+  shown before access, cancellation did not confirm access, and confirmation closed
+  the warning and displayed the player.
+- Browser controls: PASS — play/pause, keyboard seeking, volume slider and mute,
+  right-click suppression, disabled native controls/PiP/remote playback, and no
+  video download link.
+- Expired-link simulation: PASS — after HTTP 410, a fresh signed link was obtained,
+  playback resumed near the previous timestamp, and continued playing.
+- Desktop and 390px checks: PASS — watermark visible while paused and playing,
+  slowly moved within the video stage, remained non-interactive, and the player had
+  no horizontal overflow. iPhone user-agent check hid only the volume slider; mute
+  remained available.
+- Stopped web/API dev servers and verified ports 3000 and 4000 were no longer
+  listening. No commit or push.
+
+### Decisions
+
+- Kept the watermark text in one `LIBRARY_VIDEO_WATERMARK` constant.
+- Used credentialed CORS for video playback because the protected video route still
+  requires the member session; set the video response's CORP header to `cross-origin`
+  so Helmet's default same-origin policy does not block the configured frontend.
+
+### Pending
+
+- None.

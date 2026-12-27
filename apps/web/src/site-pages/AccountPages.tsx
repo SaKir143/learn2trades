@@ -153,6 +153,9 @@ function PlaceholderPage({ requiredRole }: { requiredRole: "member" | "admin" })
             <Link className="button button--secondary" to="/dashboard/packages">
               View packages
             </Link>
+            <Link className="button button--secondary" to="/dashboard/library">
+              Open library
+            </Link>
           </>
         ) : (
           <>

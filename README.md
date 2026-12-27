@@ -80,6 +80,30 @@ npm run test:mariadb-content -w @learn2trades/api
 Remove-Item Env:RUN_MARIADB_CONTENT
 ```
 
+### Member library and protected access
+
+Members can view materials from each package activated for their account at
+`/dashboard/library`; access follows the activated member, not the payer. The member
+API lists the library at `GET /api/library` and requests access through
+`POST /api/library/:contentItemId/access`. During the activation's open 24-hour refund
+window, the UI asks for confirmation before access. Canceling does not record access.
+After confirmation, `content_access` is saved before issuing a five-minute signed link.
+Every download or playback request requires the same authenticated member and a current
+package entitlement. eBook downloads are watermarked with the member's User ID; video
+playback links are signed and expire after five minutes. Development and tests use the
+private fake storage and video adapters. The seeded root account `LT0000001` has
+Mastery-level library access across all package assignments without an activation or
+refund right; its access audit rows have no order reference. Empty packages remain
+empty until administrators assign real materials.
+
+Run the MariaDB-backed seeded-root/no-order, activated-member ownership, payer denial,
+cross-member content, warning/cancel, watermark, playback, expiry, and access-record
+tests with:
+
+```powershell
+npm run test:mariadb-library -w @learn2trades/api
+```
+
 ### Wallets, Add money, and package activation
 
 Members can view Main and Withdraw balances at `/dashboard/wallet`. Main is funded by

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { copyFile, mkdir, open, rm } from "node:fs/promises";
+import { copyFile, mkdir, open, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { ContentType, Prisma } from "@prisma/client";
@@ -27,11 +27,13 @@ export interface UploadedContentFile {
 
 export interface PrivateEbookStorage {
   store(file: UploadedContentFile): Promise<{ storageKey: string }>;
+  read(storageKey: string): Promise<Buffer>;
   remove(storageKey: string): Promise<void>;
 }
 
 export interface ProtectedVideoProvider {
   upload(file: UploadedContentFile): Promise<{ assetId: string }>;
+  read(assetId: string): Promise<{ bytes: Buffer; mimeType: string }>;
   remove(assetId: string): Promise<void>;
 }
 
@@ -53,6 +55,13 @@ class LocalFakeEbookStorage implements PrivateEbookStorage {
   async remove(storageKey: string) {
     await rm(path.join(localStorageRoot, `${storageKey}.pdf`), { force: true });
   }
+
+  async read(storageKey: string) {
+    if (!/^[\w-]+$/.test(storageKey)) {
+      throw new ContentManagementError(404, "eBook file not found");
+    }
+    return readFile(path.join(localStorageRoot, `${storageKey}.pdf`));
+  }
 }
 
 class LocalFakeVideoProvider implements ProtectedVideoProvider {
@@ -70,6 +79,28 @@ class LocalFakeVideoProvider implements ProtectedVideoProvider {
         rm(path.join(localStorageRoot, `${assetId}${extension}`), { force: true }),
       ),
     );
+  }
+
+  async read(assetId: string) {
+    if (!/^[\w-]+$/.test(assetId)) {
+      throw new ContentManagementError(404, "Video file not found");
+    }
+    for (const [extension, mimeType] of [
+      [".mp4", "video/mp4"],
+      [".webm", "video/webm"],
+    ]) {
+      try {
+        return {
+          bytes: await readFile(path.join(localStorageRoot, `${assetId}${extension}`)),
+          mimeType,
+        };
+      } catch (error) {
+        if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") {
+          throw error;
+        }
+      }
+    }
+    throw new ContentManagementError(404, "Video file not found");
   }
 }
 

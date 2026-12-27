@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Pause, Play, Volume2, VolumeX } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
+import { Dialog } from "../components/ui/Dialog";
 import { apiBase, fetchCsrf, fetchSession } from "./AccountPages";
+
+const LIBRARY_VIDEO_WATERMARK = "Learn2TradeX";
 
 type MaterialType = "EBOOK" | "VIDEO";
 
@@ -27,6 +31,16 @@ type MemberPackage = {
   owned: boolean;
   canPurchase: boolean;
   materials: { type: MaterialType; title: string }[];
+};
+
+type LibraryMaterial = {
+  id: string;
+  type: MaterialType;
+  title: string;
+  packageLevel: number;
+  packageName: string;
+  activatedAt: string | null;
+  refundWarning: boolean;
 };
 
 const ebookLimits: Record<number, number> = { 1: 3, 2: 6, 3: 3, 4: 6 };
@@ -110,6 +124,9 @@ export function MemberPackagesPage() {
         <p className="eyebrow">Your learning path</p>
         <h1>Packages</h1>
         <p>See every package, its full price, and the next package available to your account.</p>
+        <Link className="button button--secondary" to="/dashboard/library">
+          Open your library
+        </Link>
         {!authorized && loading ? <p role="status">Checking session…</p> : null}
         {error ? (
           <p className="content-message content-message--error" role="alert">
@@ -171,6 +188,437 @@ export function MemberPackagesPage() {
         </Link>
       </section>
     </main>
+  );
+}
+
+export function MemberLibraryPage() {
+  const [materials, setMaterials] = useState<LibraryMaterial[]>([]);
+  const [pendingMaterial, setPendingMaterial] = useState<LibraryMaterial | null>(null);
+  const [activeVideo, setActiveVideo] = useState<{
+    material: LibraryMaterial;
+    src: string;
+  } | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [authorized, setAuthorized] = useState(false);
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    let active = true;
+    void fetchSession()
+      .then(async (session) => {
+        if (!active) return;
+        if (!session) {
+          navigate("/login", { replace: true });
+          return;
+        }
+        if (session.role !== "member") {
+          navigate("/admin", { replace: true });
+          return;
+        }
+        setAuthorized(true);
+        const response = await fetch(`${apiBase()}/library`, { credentials: "include" });
+        if (!response.ok) throw new Error(await readError(response));
+        const result = (await response.json()) as { materials: LibraryMaterial[] };
+        if (active) setMaterials(result.materials);
+      })
+      .catch((requestError: unknown) => {
+        if (active) {
+          setError(
+            requestError instanceof Error ? requestError.message : "Unable to load your library",
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [navigate]);
+
+  async function requestAccess(material: LibraryMaterial, confirm: boolean) {
+    setBusy(true);
+    setError("");
+    try {
+      const response = await sendContentRequest(
+        `/library/${encodeURIComponent(material.id)}/access`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ confirm }),
+        },
+      );
+      const result = (await response.json()) as {
+        requiresConfirmation: boolean;
+        link?: string;
+      };
+      if (result.requiresConfirmation) {
+        setPendingMaterial(material);
+        return;
+      }
+      if (!result.link) throw new Error("The secure content link was not returned.");
+      setPendingMaterial(null);
+      const link = new URL(result.link, apiBase()).toString();
+      if (material.type === "VIDEO") {
+        setActiveVideo({ material, src: link });
+      } else {
+        window.location.assign(link);
+      }
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Unable to access content");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function refreshVideoLink(contentItemId: string) {
+    const response = await sendContentRequest(
+      `/library/${encodeURIComponent(contentItemId)}/access`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirm: true }),
+      },
+    );
+    const result = (await response.json()) as {
+      requiresConfirmation: boolean;
+      link?: string;
+    };
+    if (result.requiresConfirmation || !result.link) {
+      throw new Error("A fresh secure playback link was not returned.");
+    }
+    return new URL(result.link, apiBase()).toString();
+  }
+
+  return (
+    <main className="account-page section-shell content-page">
+      <section className="account-card content-card">
+        <p className="eyebrow">Your learning materials</p>
+        <h1>Library</h1>
+        <p>Materials are available to the member whose account was activated.</p>
+        {!authorized && loading ? <p role="status">Checking session…</p> : null}
+        {loading && authorized ? <p role="status">Loading your library…</p> : null}
+        {error ? (
+          <p className="content-message content-message--error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        {!loading && !error && materials.length === 0 ? (
+          <p className="content-note">No package materials are available yet.</p>
+        ) : null}
+        {!loading && !error && materials.length > 0 ? (
+          <div className="member-package-grid">
+            {materials.map((material) => (
+              <article className="member-package-card" key={material.id}>
+                <p className="eyebrow">
+                  Level {material.packageLevel} · {material.packageName}
+                </p>
+                <h2>{material.title}</h2>
+                <p className="content-note">
+                  {material.type === "EBOOK"
+                    ? "eBook · watermarked PDF"
+                    : "Video · signed playback"}
+                </p>
+                <button
+                  className="button button--secondary"
+                  disabled={busy}
+                  onClick={() => void requestAccess(material, false)}
+                  type="button"
+                >
+                  {busy
+                    ? "Preparing secure link…"
+                    : material.type === "EBOOK"
+                      ? "Download eBook"
+                      : "Play video"}
+                </button>
+              </article>
+            ))}
+          </div>
+        ) : null}
+        {activeVideo ? (
+          <section className="library-video-section" aria-label="Video player">
+            <p className="eyebrow">Now playing</p>
+            <h2>{activeVideo.material.title}</h2>
+            <LibraryVideoPlayer
+              key={activeVideo.material.id}
+              onRefresh={() => refreshVideoLink(activeVideo.material.id)}
+              src={activeVideo.src}
+            />
+          </section>
+        ) : null}
+        <Link className="button button--secondary" to="/dashboard">
+          Back to dashboard
+        </Link>
+      </section>
+      <Dialog
+        open={pendingMaterial !== null}
+        title="Access ends your refund right"
+        onClose={() => setPendingMaterial(null)}
+      >
+        <p>
+          Downloading or playing this material ends the 24-hour refund right for its package.
+          Continue only if you want to access it now.
+        </p>
+        <div className="assignment-controls">
+          <button
+            className="button button--primary"
+            disabled={busy || pendingMaterial === null}
+            onClick={() => {
+              if (pendingMaterial) void requestAccess(pendingMaterial, true);
+            }}
+            type="button"
+          >
+            {busy ? "Preparing secure link…" : "Continue"}
+          </button>
+          <button
+            className="button button--secondary"
+            disabled={busy}
+            onClick={() => setPendingMaterial(null)}
+            type="button"
+          >
+            Cancel
+          </button>
+        </div>
+      </Dialog>
+    </main>
+  );
+}
+
+function formatVideoTime(seconds: number) {
+  if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
+  const minutes = Math.floor(seconds / 60);
+  const remainingSeconds = Math.floor(seconds % 60);
+  return `${minutes}:${String(remainingSeconds).padStart(2, "0")}`;
+}
+
+function isAppleMobile() {
+  return (
+    /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+  );
+}
+
+function LibraryVideoPlayer({ src, onRefresh }: { src: string; onRefresh: () => Promise<string> }) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const desiredPlaying = useRef(false);
+  const pendingResume = useRef<{ time: number; shouldPlay: boolean } | null>(null);
+  const refreshedSources = useRef(new Set<string>());
+  const [source, setSource] = useState(src);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [volume, setVolume] = useState(1);
+  const [muted, setMuted] = useState(false);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isAppleMobileDevice, setIsAppleMobileDevice] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [playbackError, setPlaybackError] = useState("");
+
+  useEffect(() => {
+    setIsAppleMobileDevice(isAppleMobile());
+  }, []);
+
+  useEffect(() => {
+    setSource(src);
+    setPlaybackError("");
+    setCurrentTime(0);
+    setDuration(0);
+    desiredPlaying.current = false;
+    pendingResume.current = null;
+    refreshedSources.current.clear();
+  }, [src]);
+
+  function onMetadataLoaded() {
+    const video = videoRef.current;
+    if (!video) return;
+    setDuration(Number.isFinite(video.duration) ? video.duration : 0);
+    const resume = pendingResume.current;
+    if (!resume) return;
+    video.currentTime = Math.min(resume.time, video.duration || resume.time);
+    setCurrentTime(video.currentTime);
+    pendingResume.current = null;
+    if (resume.shouldPlay) {
+      void video.play().catch(() => {
+        desiredPlaying.current = false;
+        setPlaybackError("Playback could not resume. Press play to continue.");
+      });
+    }
+  }
+
+  async function togglePlayback() {
+    const video = videoRef.current;
+    if (!video) return;
+    setPlaybackError("");
+    if (video.paused || video.ended) {
+      try {
+        await video.play();
+        desiredPlaying.current = true;
+      } catch {
+        desiredPlaying.current = false;
+        setPlaybackError("Playback could not start. Try pressing play again.");
+      }
+      return;
+    }
+    desiredPlaying.current = false;
+    video.pause();
+  }
+
+  function updateVolume(value: number) {
+    const video = videoRef.current;
+    if (!video) return;
+    const nextVolume = Math.max(0, Math.min(1, value));
+    video.volume = nextVolume;
+    video.muted = nextVolume === 0;
+    setVolume(nextVolume);
+    setMuted(video.muted);
+  }
+
+  function toggleMuted() {
+    const video = videoRef.current;
+    if (!video) return;
+    video.muted = !video.muted;
+    setMuted(video.muted);
+  }
+
+  async function recoverExpiredPlayback() {
+    const video = videoRef.current;
+    if (!video || refreshing) return;
+    const failedSource = video.currentSrc || source;
+    if (refreshedSources.current.has(failedSource)) {
+      setPlaybackError("Playback could not be restored. Please try again later.");
+      return;
+    }
+    refreshedSources.current.add(failedSource);
+    setRefreshing(true);
+    setPlaybackError("");
+    try {
+      const probe = await fetch(failedSource, { method: "HEAD", credentials: "include" });
+      if (probe.status !== 410) {
+        throw new Error("The playback link or video is unavailable.");
+      }
+      pendingResume.current = {
+        time: Number.isFinite(video.currentTime) ? video.currentTime : 0,
+        shouldPlay: desiredPlaying.current,
+      };
+      const freshSource = await onRefresh();
+      if (freshSource === failedSource) {
+        throw new Error("A fresh secure playback link was not issued.");
+      }
+      setSource(freshSource);
+    } catch (error) {
+      pendingResume.current = null;
+      setPlaybackError(
+        error instanceof Error ? error.message : "Unable to refresh the playback link.",
+      );
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  return (
+    <div
+      className="library-video-player"
+      onContextMenu={(event) => event.preventDefault()}
+      aria-label="Protected video"
+    >
+      <div className="library-video-stage">
+        <video
+          ref={videoRef}
+          crossOrigin="use-credentials"
+          src={source}
+          controls={false}
+          controlsList="nodownload noplaybackrate nofullscreen noremoteplayback"
+          disablePictureInPicture
+          disableRemotePlayback
+          playsInline
+          preload="metadata"
+          onContextMenu={(event) => event.preventDefault()}
+          onDurationChange={onMetadataLoaded}
+          onLoadedMetadata={onMetadataLoaded}
+          onTimeUpdate={(event) => setCurrentTime(event.currentTarget.currentTime)}
+          onPlay={() => {
+            desiredPlaying.current = true;
+            setIsPlaying(true);
+          }}
+          onPause={() => {
+            setIsPlaying(false);
+          }}
+          onVolumeChange={(event) => {
+            setVolume(event.currentTarget.volume);
+            setMuted(event.currentTarget.muted);
+          }}
+          onEnded={() => {
+            desiredPlaying.current = false;
+            setIsPlaying(false);
+          }}
+          onError={() => void recoverExpiredPlayback()}
+        />
+        <span className="library-video-watermark" aria-hidden="true">
+          {LIBRARY_VIDEO_WATERMARK}
+        </span>
+      </div>
+      <div className="library-video-controls" aria-label="Video controls">
+        <button
+          type="button"
+          className="library-video-control-button"
+          onClick={() => void togglePlayback()}
+          aria-label={isPlaying ? "Pause video" : "Play video"}
+          aria-pressed={isPlaying}
+          disabled={refreshing}
+        >
+          {isPlaying ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
+        </button>
+        <span className="library-video-time" aria-live="off">
+          {formatVideoTime(currentTime)} / {formatVideoTime(duration)}
+        </span>
+        <input
+          className="library-video-seek"
+          type="range"
+          min={0}
+          max={Math.max(duration, 0.1)}
+          step={0.1}
+          value={Math.min(currentTime, Math.max(duration, 0.1))}
+          aria-label="Seek video"
+          aria-valuetext={`${formatVideoTime(currentTime)} of ${formatVideoTime(duration)}`}
+          disabled={!duration || refreshing}
+          onChange={(event) => {
+            const nextTime = Number(event.currentTarget.value);
+            if (videoRef.current) videoRef.current.currentTime = nextTime;
+            setCurrentTime(nextTime);
+          }}
+        />
+        <button
+          type="button"
+          className="library-video-control-button library-video-mute"
+          onClick={toggleMuted}
+          aria-label={muted ? "Unmute video" : "Mute video"}
+        >
+          {muted ? <VolumeX aria-hidden="true" /> : <Volume2 aria-hidden="true" />}
+        </button>
+        <input
+          className={`library-video-volume${isAppleMobileDevice ? " library-video-volume--hidden" : ""}`}
+          type="range"
+          min={0}
+          max={1}
+          step={0.05}
+          value={muted ? 0 : volume}
+          aria-label="Volume"
+          disabled={isAppleMobileDevice}
+          onChange={(event) => updateVolume(Number(event.currentTarget.value))}
+        />
+      </div>
+      {refreshing ? (
+        <p className="content-note" role="status">
+          Refreshing secure playback…
+        </p>
+      ) : null}
+      {playbackError ? (
+        <p className="content-message content-message--error" role="alert">
+          {playbackError}
+        </p>
+      ) : null}
+    </div>
   );
 }
 
