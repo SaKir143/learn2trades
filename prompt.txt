@@ -154,7 +154,7 @@ update this task build or changes in "memory.txt" file in the project folder
 
 __________________________
 
-Part 6. Payments and upgrades
+Part X. Payments and upgrades
 Read .github/copilot-instructions.md and memory.txt.
 
 Integrate Razorpay.
@@ -174,19 +174,47 @@ update this task build or changes in "memory.txt" file in the project folder
 
 ___________________________________________
 
+Part 6: Wallets, QR top-up and package activation. Read the project instructions and memory.txt. Work on main. If any earlier QR purchase work exists, convert it to this design. No Razorpay now.
+
+WALLETS (integer paise, ledger based, balance never negative)
+1. MAIN wallet: QR top-ups and transfers from the member's own Withdraw wallet. Used only to buy packages for self or other members. No withdrawal and no transfer to another member.
+2. WITHDRAW wallet: all available bonuses. Member can request withdrawal (minimum Rs. 500, request only, amount reserved) or transfer to their own Main wallet (instant, one way). Pending bonuses cannot be used.
+
+QR TOP-UP
+- Member enters an amount, scans a locally generated company UPI QR, then submits UTR and screenshot. Call it "Add money".
+- Admin checks the bank statement, then approves or rejects with a reason. Credit only on approval. UTR is unique. Screenshots are private.
+
+ACTIVATION
+- Self, or another member by User ID: show their name and next package, then confirm.
+- Levels stay in order, full price, paid from the payer's Main wallet.
+- Bonuses go to the activated member's SPONSOR, not the payer.
+- One transaction with the retry helper: debit, set level and status, store payer and recipient, close the earlier refund right, call the bonus service (stub until Part 8), queue GST invoice and jobs.
+
+REFUND (build in Part 9)
+- Within 24 hours of activation, before the recipient downloads or watches. Money returns to the payer's Main wallet, never as cash.
+
+TESTING
+Double approval, duplicate UTR, insufficient balance, simultaneous purchases and transfers from one wallet, level skipping, activating another member, pending bonus use, withdrawal of 499 and 500, access by other members, ledger reconciliation. Use the test database. Fix failures, report pass or fail, stop dev servers. Do not commit or push.
+
+update this task build or changes in "memory.txt" file in the project folder
+
+
+
+
+___________________________________________
+
 Part 7. Library and content access
-Read .github/copilot-instructions.md and memory.txt.
+Read .github/copilot-instructions.md and memory.txt. Work on main.
 
-Build the member library.
-- Members see materials of every package they own (and have not refunded).
-- eBooks: watermark with the User ID, short-lived download link. Videos: signed, expiring playback.
-- If the order is still refundable, show a confirmation warning that downloading or playing ends the refund right. On confirm, record content_access BEFORE issuing the link.
+Part 7: Build the member library.
+- Members see the materials of every package activated for them and not refunded, whoever paid. The payer gets no access.
+- eBooks: watermark with the member's User ID, short-lived download link. Videos: signed, expiring playback.
+- While an order is still within 24 hours of activation, warn that downloading or playing ends the refund right. On confirm, record content_access BEFORE issuing the link.
 - Check ownership on every request.
-Test that no link is issued without ownership or without the access record.
+- Use the fake storage and video adapters.
 
-TESTING (before you finish)
-Test access with and without ownership, another member’s content id, expired links, correct watermark, the refund warning, cancel recording nothing, and content_access saved before the link is issued.
-Fix failures, rerun, report pass or fail, and record the results in memory.txt.
+TESTING
+Access with and without ownership, payer access to the recipient's content (must fail), another member's content id, expired links, watermark, warning, cancel recording nothing, access record saved before the link. Use the test database, fix failures, report pass or fail, stop dev servers. Do not commit or push.
 
 update this task build or changes in "memory.txt" file in the project folder
 

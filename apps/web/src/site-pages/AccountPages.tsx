@@ -146,13 +146,26 @@ function PlaceholderPage({ requiredRole }: { requiredRole: "member" | "admin" })
         <h1>Welcome</h1>
         <p className="placeholder-login-id">Login ID: {session.loginId}</p>
         {requiredRole === "member" ? (
-          <Link className="button button--secondary" to="/dashboard/packages">
-            View packages
-          </Link>
+          <>
+            <Link className="button button--secondary" to="/dashboard/wallet">
+              Wallets and package activation
+            </Link>
+            <Link className="button button--secondary" to="/dashboard/packages">
+              View packages
+            </Link>
+          </>
         ) : (
-          <Link className="button button--secondary" to="/admin/content">
-            Manage content
-          </Link>
+          <>
+            <Link className="button button--secondary" to="/admin/content">
+              Manage content
+            </Link>
+            <Link className="button button--secondary" to="/admin/payment-settings">
+              Payment settings
+            </Link>
+            <Link className="button button--secondary" to="/admin/wallets">
+              Review Add money requests
+            </Link>
+          </>
         )}
         <button className="button button--primary" type="button" onClick={logout}>
           Logout

@@ -148,10 +148,15 @@ export function MemberPackagesPage() {
                   ) : null}
                 </ul>
                 {item.canPurchase ? (
-                  <p className="content-note">
-                    This is the only package currently eligible for purchase. Checkout is coming
-                    soon.
-                  </p>
+                  <>
+                    <p className="content-note">
+                      This is the only package currently eligible for purchase. Activate it from
+                      your Main wallet.
+                    </p>
+                    <Link className="button button--secondary" to="/dashboard/wallet">
+                      Activate from Main wallet
+                    </Link>
+                  </>
                 ) : !item.owned ? (
                   <p className="content-note">
                     Purchase the previous package first to unlock this level.

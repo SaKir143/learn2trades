@@ -1,0 +1,951 @@
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { apiBase, fetchCsrf, fetchSession } from "./AccountPages";
+
+type WalletSummary = {
+  wallets: { main: { balancePaise: number }; withdraw: { balancePaise: number } };
+  pendingBonusPaise: number;
+  recentEntries: {
+    id: string;
+    wallet: "MAIN" | "WITHDRAW";
+    direction: "CREDIT" | "DEBIT";
+    amountPaise: number;
+    type: string;
+    createdAt: string;
+  }[];
+  topUps: {
+    id: string;
+    amountPaise: number;
+    utr: string;
+    status: "PENDING" | "APPROVED" | "REJECTED";
+    rejectionReason: string | null;
+    createdAt: string;
+  }[];
+};
+
+type ActivationTarget = {
+  userId: string;
+  fullName: string;
+  nextPackage: { level: number; name: string; pricePaise: number; gstRate: number };
+};
+
+type AdminTopUp = {
+  id: string;
+  amountPaise: number;
+  utr: string;
+  status: "PENDING" | "APPROVED" | "REJECTED";
+  reviewReason: string | null;
+  rejectionReason: string | null;
+  createdAt: string;
+  user: { userId: string; fullName: string };
+  screenshotUrl: string;
+};
+
+type CompanyPaymentQr = {
+  id: number;
+  payeeName: string;
+  upiId: string;
+  contentType: string;
+  imageUrl: string;
+  downloadName: string;
+};
+
+type CompanyPaymentQrRevision = CompanyPaymentQr & {
+  createdAt: string;
+  changedBy: { name: string; loginId: string };
+};
+
+async function responseError(response: Response) {
+  const result: unknown = await response.json();
+  if (
+    typeof result === "object" &&
+    result !== null &&
+    "error" in result &&
+    typeof result.error === "object" &&
+    result.error !== null &&
+    "message" in result.error &&
+    typeof result.error.message === "string"
+  ) {
+    return result.error.message;
+  }
+  return "The request could not be completed.";
+}
+
+function ProtectedImage({
+  imageUrl,
+  alt,
+  className = "company-qr-preview",
+}: {
+  imageUrl: string;
+  alt: string;
+  className?: string;
+}) {
+  const [objectUrl, setObjectUrl] = useState("");
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    let createdUrl = "";
+    setFailed(false);
+    void fetch(`${apiBase()}${imageUrl}`, { credentials: "include" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error(await responseError(response));
+        return response.blob();
+      })
+      .then((image) => {
+        createdUrl = URL.createObjectURL(image);
+        if (active) setObjectUrl(createdUrl);
+        else URL.revokeObjectURL(createdUrl);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
+    };
+  }, [imageUrl]);
+
+  if (objectUrl) return <img className={className} src={objectUrl} alt={alt} />;
+  if (failed) return <p role="alert">Could not load this protected image.</p>;
+  return <p role="status">Loading image preview…</p>;
+}
+
+function paiseFromRupees(value: string) {
+  if (!/^\d+(?:\.\d{1,2})?$/.test(value.trim())) return null;
+  const [whole = "0", fraction = ""] = value.trim().split(".");
+  const paise = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
+  return Number.isSafeInteger(paise) && paise > 0 ? paise : null;
+}
+
+function formatPaise(amount: number) {
+  return `Rs. ${(amount / 100).toLocaleString("en-IN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+async function sendWalletRequest(path: string, options: RequestInit = {}) {
+  const csrfToken = await fetchCsrf();
+  const response = await fetch(`${apiBase()}${path}`, {
+    ...options,
+    credentials: "include",
+    headers: {
+      ...options.headers,
+      "X-CSRF-Token": csrfToken,
+    },
+  });
+  if (!response.ok) throw new Error(await responseError(response));
+  return response;
+}
+
+function idempotencyKey() {
+  return globalThis.crypto.randomUUID();
+}
+
+export function MemberWalletPage() {
+  const [summary, setSummary] = useState<WalletSummary | null>(null);
+  const [sessionId, setSessionId] = useState("");
+  const [amount, setAmount] = useState("");
+  const [utr, setUtr] = useState("");
+  const [screenshot, setScreenshot] = useState<File | null>(null);
+  const [companyQr, setCompanyQr] = useState<(CompanyPaymentQr & { objectUrl: string }) | null>(
+    null,
+  );
+  const [transferAmount, setTransferAmount] = useState("");
+  const [withdrawAmount, setWithdrawAmount] = useState("");
+  const [targetUserId, setTargetUserId] = useState("");
+  const [target, setTarget] = useState<ActivationTarget | null>(null);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const navigate = useNavigate();
+  const operationKeys = useRef(new Map<string, { fingerprint: string; key: string }>());
+  const companyQrObjectUrl = useRef<string | null>(null);
+
+  function getOperationKey(operation: string, fingerprint: string) {
+    const previous = operationKeys.current.get(operation);
+    if (previous?.fingerprint === fingerprint) return previous.key;
+    const key = idempotencyKey();
+    operationKeys.current.set(operation, { fingerprint, key });
+    return key;
+  }
+
+  function clearOperationKey(operation: string) {
+    operationKeys.current.delete(operation);
+  }
+
+  async function loadSummary() {
+    const response = await fetch(`${apiBase()}/wallets`, { credentials: "include" });
+    if (!response.ok) throw new Error(await responseError(response));
+    setSummary((await response.json()) as WalletSummary);
+  }
+
+  async function loadCompanyQr() {
+    const response = await fetch(`${apiBase()}/wallets/company-qr`, { credentials: "include" });
+    if (!response.ok) throw new Error(await responseError(response));
+    const qr = (await response.json()) as CompanyPaymentQr | null;
+    if (!qr) {
+      if (companyQrObjectUrl.current) URL.revokeObjectURL(companyQrObjectUrl.current);
+      companyQrObjectUrl.current = null;
+      setCompanyQr(null);
+      return;
+    }
+    const imageResponse = await fetch(`${apiBase()}${qr.imageUrl}`, { credentials: "include" });
+    if (!imageResponse.ok) throw new Error(await responseError(imageResponse));
+    const objectUrl = URL.createObjectURL(await imageResponse.blob());
+    if (companyQrObjectUrl.current) URL.revokeObjectURL(companyQrObjectUrl.current);
+    companyQrObjectUrl.current = objectUrl;
+    setCompanyQr({ ...qr, objectUrl });
+  }
+
+  useEffect(() => {
+    let active = true;
+    void fetchSession()
+      .then(async (session) => {
+        if (!active) return;
+        if (!session) {
+          navigate("/login", { replace: true });
+          return;
+        }
+        if (session.role !== "member") {
+          navigate("/admin", { replace: true });
+          return;
+        }
+        setSessionId(session.loginId);
+        setTargetUserId(session.loginId);
+        await Promise.all([loadSummary(), loadCompanyQr()]);
+      })
+      .catch((requestError: unknown) => {
+        if (active)
+          setError(requestError instanceof Error ? requestError.message : "Unable to load wallet");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+      if (companyQrObjectUrl.current) URL.revokeObjectURL(companyQrObjectUrl.current);
+    };
+  }, [navigate]);
+
+  async function perform(action: () => Promise<void>, successMessage: string) {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      await action();
+      setMessage(successMessage);
+      await loadSummary();
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "The request failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitTopUp(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const amountPaise = paiseFromRupees(amount);
+    if (!companyQr) {
+      setError("Payments are temporarily unavailable.");
+      return;
+    }
+    if (!/^\d{12}$/.test(utr)) {
+      setError("UTR must contain exactly 12 digits.");
+      return;
+    }
+    if (!amountPaise || !screenshot) {
+      setError("Enter a valid amount and attach your payment screenshot.");
+      return;
+    }
+    await perform(async () => {
+      const body = new FormData();
+      body.set("amountPaise", String(amountPaise));
+      body.set("utr", utr);
+      body.set("screenshot", screenshot);
+      await sendWalletRequest("/wallets/qr-top-ups", { method: "POST", body });
+      setUtr("");
+      setScreenshot(null);
+    }, "Top-up submitted for admin verification. The Main wallet is credited after approval.");
+  }
+
+  async function transfer(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const amountPaise = paiseFromRupees(transferAmount);
+    if (!amountPaise) return setError("Enter a valid transfer amount.");
+    const key = getOperationKey("transfer", String(amountPaise));
+    await perform(async () => {
+      await sendWalletRequest("/wallets/transfers/withdraw-to-main", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": key },
+        body: JSON.stringify({ amountPaise }),
+      });
+      setTransferAmount("");
+      clearOperationKey("transfer");
+    }, "Funds transferred to your Main wallet.");
+  }
+
+  async function withdraw(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const amountPaise = paiseFromRupees(withdrawAmount);
+    if (!amountPaise) return setError("Enter a valid withdrawal amount.");
+    const key = getOperationKey("withdrawal", String(amountPaise));
+    await perform(async () => {
+      await sendWalletRequest("/wallets/withdrawal-requests", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": key },
+        body: JSON.stringify({ amountPaise }),
+      });
+      setWithdrawAmount("");
+      clearOperationKey("withdrawal");
+    }, "Withdrawal request submitted. The requested funds are reserved.");
+  }
+
+  async function lookupTarget(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    setMessage("");
+    setTarget(null);
+    try {
+      const response = await fetch(
+        `${apiBase()}/wallets/activation-target/${encodeURIComponent(targetUserId.trim())}`,
+        { credentials: "include" },
+      );
+      if (!response.ok) throw new Error(await responseError(response));
+      setTarget((await response.json()) as ActivationTarget);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Member lookup failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function activate() {
+    if (!target) return;
+    const key = getOperationKey("activation", `${target.userId}:${target.nextPackage.level}`);
+    await perform(async () => {
+      await sendWalletRequest("/wallets/activations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": key },
+        body: JSON.stringify({ recipientUserId: target.userId }),
+      });
+      setTarget(null);
+      setTargetUserId(sessionId);
+      clearOperationKey("activation");
+    }, "Package activated.");
+  }
+
+  return (
+    <main className="account-page section-shell content-page">
+      <section className="account-card content-card">
+        <p className="eyebrow">Member wallet</p>
+        <h1>Wallets</h1>
+        <p>
+          Main pays for packages. Withdraw holds available bonuses and can be requested for
+          withdrawal or transferred to your own Main wallet.
+        </p>
+        {loading ? <p role="status">Loading wallets…</p> : null}
+        {error ? (
+          <p className="content-message content-message--error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        {message ? (
+          <p className="content-message" role="status">
+            {message}
+          </p>
+        ) : null}
+        {summary ? (
+          <>
+            <div className="member-package-grid">
+              <article className="member-package-card">
+                <p className="eyebrow">Main wallet</p>
+                <h2>{formatPaise(summary.wallets.main.balancePaise)}</h2>
+                <p>QR top-ups and transfers from your Withdraw wallet. Package purchases only.</p>
+              </article>
+              <article className="member-package-card">
+                <p className="eyebrow">Withdraw wallet</p>
+                <h2>{formatPaise(summary.wallets.withdraw.balancePaise)}</h2>
+                <p>Available bonuses. Pending bonuses: {formatPaise(summary.pendingBonusPaise)}.</p>
+              </article>
+            </div>
+
+            <section className="wallet-section">
+              <h2>Add money</h2>
+              <p>
+                Scan the company QR, confirm the payee name before paying, then submit the UTR and
+                screenshot.
+              </p>
+              <form className="content-upload-form" onSubmit={submitTopUp}>
+                <label className="form-field">
+                  <span className="form-field__label">Amount (Rs.)</span>
+                  <input
+                    className="form-control"
+                    inputMode="decimal"
+                    onChange={(event) => setAmount(event.target.value)}
+                    required
+                    value={amount}
+                  />
+                </label>
+                {companyQr ? (
+                  <div className="wallet-qr">
+                    <img alt="Company Add money QR code" src={companyQr.objectUrl} />
+                    <p>
+                      <strong>Payee name:</strong> {companyQr.payeeName}
+                    </p>
+                    <p>
+                      <strong>UPI ID:</strong> {companyQr.upiId}
+                    </p>
+                    <p className="wallet-payee-warning">
+                      Check that the payee name matches before you pay.
+                    </p>
+                    <a
+                      className="button button--secondary"
+                      download={companyQr.downloadName}
+                      href={companyQr.objectUrl}
+                    >
+                      Download QR
+                    </a>
+                  </div>
+                ) : (
+                  <p className="content-message" role="status">
+                    Payments are temporarily unavailable.
+                  </p>
+                )}
+                <label className="form-field">
+                  <span className="form-field__label">UTR / transaction reference</span>
+                  <input
+                    className="form-control"
+                    autoComplete="off"
+                    inputMode="numeric"
+                    maxLength={12}
+                    minLength={12}
+                    onChange={(event) => setUtr(event.target.value)}
+                    pattern="[0-9]{12}"
+                    required
+                    title="Enter exactly 12 digits."
+                    value={utr}
+                  />
+                </label>
+                <label className="form-field">
+                  <span className="form-field__label">
+                    Payment screenshot (PNG, JPEG, or WebP; up to 10 MB)
+                  </span>
+                  <input
+                    accept="image/png,image/jpeg,image/webp"
+                    className="form-control"
+                    onChange={(event) => setScreenshot(event.target.files?.[0] ?? null)}
+                    required
+                    type="file"
+                  />
+                </label>
+                <button
+                  className="button button--primary"
+                  disabled={busy || !companyQr}
+                  type="submit"
+                >
+                  Submit Add money request
+                </button>
+              </form>
+            </section>
+
+            <div className="wallet-action-grid">
+              <form className="content-upload-form" onSubmit={transfer}>
+                <h2>Transfer to Main</h2>
+                <p>One-way transfer from your own Withdraw wallet.</p>
+                <label className="form-field">
+                  <span className="form-field__label">Amount (Rs.)</span>
+                  <input
+                    className="form-control"
+                    inputMode="decimal"
+                    onChange={(event) => setTransferAmount(event.target.value)}
+                    required
+                    value={transferAmount}
+                  />
+                </label>
+                <button className="button button--secondary" disabled={busy} type="submit">
+                  Transfer
+                </button>
+              </form>
+              <form className="content-upload-form" onSubmit={withdraw}>
+                <h2>Request withdrawal</h2>
+                <p>Minimum Rs. 500. Funds are reserved; this submits a request only.</p>
+                <label className="form-field">
+                  <span className="form-field__label">Amount (Rs.)</span>
+                  <input
+                    className="form-control"
+                    inputMode="decimal"
+                    onChange={(event) => setWithdrawAmount(event.target.value)}
+                    required
+                    value={withdrawAmount}
+                  />
+                </label>
+                <button className="button button--secondary" disabled={busy} type="submit">
+                  Request withdrawal
+                </button>
+              </form>
+            </div>
+
+            <section className="wallet-section">
+              <h2>Activate a package</h2>
+              <p>
+                Look up yourself or another member by User ID. The next package and full price are
+                shown before confirmation.
+              </p>
+              <form className="content-upload-form" onSubmit={lookupTarget}>
+                <label className="form-field">
+                  <span className="form-field__label">Recipient User ID</span>
+                  <input
+                    className="form-control"
+                    maxLength={9}
+                    onChange={(event) => setTargetUserId(event.target.value)}
+                    required
+                    value={targetUserId}
+                  />
+                </label>
+                <button className="button button--secondary" disabled={busy} type="submit">
+                  Show next package
+                </button>
+              </form>
+              {target ? (
+                <article className="member-package-card wallet-confirm">
+                  <p>
+                    {target.fullName} · {target.userId}
+                  </p>
+                  <h3>
+                    {target.nextPackage.name} (Level {target.nextPackage.level})
+                  </h3>
+                  <p>
+                    {formatPaise(target.nextPackage.pricePaise)} including{" "}
+                    {target.nextPackage.gstRate}% GST
+                  </p>
+                  <button
+                    className="button button--primary"
+                    disabled={busy}
+                    onClick={() => void activate()}
+                    type="button"
+                  >
+                    Confirm and pay from Main
+                  </button>
+                </article>
+              ) : null}
+            </section>
+
+            <section className="wallet-section">
+              <h2>Add money requests</h2>
+              <ul className="wallet-ledger">
+                {summary.topUps.map((topUp) => (
+                  <li key={topUp.id}>
+                    <span>
+                      {formatPaise(topUp.amountPaise)} · UTR {topUp.utr}
+                    </span>
+                    <strong>
+                      {topUp.status}
+                      {topUp.rejectionReason ? ` — ${topUp.rejectionReason}` : ""}
+                    </strong>
+                  </li>
+                ))}
+                {summary.topUps.length === 0 ? <li>No top-up requests yet.</li> : null}
+              </ul>
+            </section>
+
+            <section className="wallet-section">
+              <h2>Wallet ledger</h2>
+              <ul className="wallet-ledger">
+                {summary.recentEntries.map((entry) => (
+                  <li key={entry.id}>
+                    <span>
+                      {entry.wallet} · {entry.type} ·{" "}
+                      {new Date(entry.createdAt).toLocaleString("en-IN", {
+                        timeZone: "Asia/Kolkata",
+                      })}
+                    </span>
+                    <strong>
+                      {entry.direction === "CREDIT" ? "+" : "−"}
+                      {formatPaise(entry.amountPaise)}
+                    </strong>
+                  </li>
+                ))}
+                {summary.recentEntries.length === 0 ? <li>No wallet transactions yet.</li> : null}
+              </ul>
+            </section>
+          </>
+        ) : null}
+        <Link className="button button--secondary" to="/dashboard/packages">
+          View packages
+        </Link>
+      </section>
+    </main>
+  );
+}
+
+export function AdminQrTopUpsPage() {
+  const [topUps, setTopUps] = useState<AdminTopUp[]>([]);
+  const [reasons, setReasons] = useState<Record<string, string>>({});
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState("");
+  const navigate = useNavigate();
+
+  async function loadTopUps() {
+    const response = await fetch(`${apiBase()}/admin/wallets`, { credentials: "include" });
+    if (!response.ok) throw new Error(await responseError(response));
+    setTopUps((await response.json()) as AdminTopUp[]);
+  }
+
+  useEffect(() => {
+    let active = true;
+    void fetchSession()
+      .then(async (session) => {
+        if (!active) return;
+        if (!session) {
+          navigate("/login", { replace: true });
+          return;
+        }
+        if (session.role !== "admin") {
+          navigate("/dashboard", { replace: true });
+          return;
+        }
+        await loadTopUps();
+      })
+      .catch((requestError: unknown) => {
+        if (active)
+          setError(
+            requestError instanceof Error ? requestError.message : "Unable to load requests",
+          );
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [navigate]);
+
+  async function decide(id: string, decision: "approve" | "reject") {
+    setBusyId(id);
+    setError("");
+    setMessage("");
+    try {
+      await sendWalletRequest(`/admin/wallets/qr-top-ups/${encodeURIComponent(id)}/${decision}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: reasons[id] ?? "" }),
+      });
+      await loadTopUps();
+      setMessage(decision === "approve" ? "Top-up approved and credited." : "Top-up rejected.");
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Review failed");
+    } finally {
+      setBusyId("");
+    }
+  }
+
+  return (
+    <main className="account-page section-shell content-page">
+      <section className="account-card content-card">
+        <p className="eyebrow">Admin</p>
+        <h1>Add money review</h1>
+        <p>
+          Check each submitted UTR and private screenshot against the bank statement before
+          approving.
+        </p>
+        {loading ? <p role="status">Loading top-up requests…</p> : null}
+        {error ? (
+          <p className="content-message content-message--error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        {message ? (
+          <p className="content-message" role="status">
+            {message}
+          </p>
+        ) : null}
+        <div className="wallet-admin-list">
+          {topUps.map((topUp) => (
+            <article className="member-package-card" key={topUp.id}>
+              <div className="content-row">
+                <div>
+                  <p className="eyebrow">
+                    {topUp.user.fullName} · {topUp.user.userId}
+                  </p>
+                  <h2>
+                    {formatPaise(topUp.amountPaise)} · UTR {topUp.utr}
+                  </h2>
+                </div>
+                <span className="package-status">{topUp.status}</span>
+              </div>
+              <p>
+                Submitted{" "}
+                {new Date(topUp.createdAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}
+              </p>
+              <ProtectedImage
+                className="wallet-proof"
+                alt={`Private payment screenshot for UTR ${topUp.utr}`}
+                imageUrl={topUp.screenshotUrl}
+              />
+              {topUp.reviewReason ? <p>Review reason: {topUp.reviewReason}</p> : null}
+              {topUp.status === "PENDING" ? (
+                <div className="wallet-review-actions">
+                  <button
+                    className="button button--primary"
+                    disabled={busyId === topUp.id || !(reasons[topUp.id] ?? "").trim()}
+                    onClick={() => void decide(topUp.id, "approve")}
+                    type="button"
+                  >
+                    Approve and credit
+                  </button>
+                  <label className="form-field">
+                    <span className="form-field__label">Reason for decision</span>
+                    <input
+                      className="form-control"
+                      maxLength={500}
+                      onChange={(event) =>
+                        setReasons((current) => ({ ...current, [topUp.id]: event.target.value }))
+                      }
+                      value={reasons[topUp.id] ?? ""}
+                    />
+                  </label>
+                  <button
+                    className="button button--secondary"
+                    disabled={busyId === topUp.id || !(reasons[topUp.id] ?? "").trim()}
+                    onClick={() => void decide(topUp.id, "reject")}
+                    type="button"
+                  >
+                    Reject
+                  </button>
+                </div>
+              ) : null}
+            </article>
+          ))}
+          {!loading && topUps.length === 0 ? <p>No Add money requests.</p> : null}
+        </div>
+        <Link className="button button--secondary" to="/admin">
+          Back to admin
+        </Link>
+      </section>
+    </main>
+  );
+}
+
+export function AdminPaymentSettingsPage() {
+  const [history, setHistory] = useState<CompanyPaymentQrRevision[]>([]);
+  const [payeeName, setPayeeName] = useState("");
+  const [upiId, setUpiId] = useState("");
+  const [password, setPassword] = useState("");
+  const [image, setImage] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState("");
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const navigate = useNavigate();
+  const qrFileInput = useRef<HTMLInputElement | null>(null);
+
+  async function loadHistory() {
+    const response = await fetch(`${apiBase()}/admin/wallets/company-qr`, {
+      credentials: "include",
+    });
+    if (!response.ok) throw new Error(await responseError(response));
+    setHistory((await response.json()) as CompanyPaymentQrRevision[]);
+  }
+
+  useEffect(() => {
+    let active = true;
+    void fetchSession()
+      .then(async (session) => {
+        if (!active) return;
+        if (!session) {
+          navigate("/login", { replace: true });
+          return;
+        }
+        if (session.role !== "admin") {
+          navigate("/dashboard", { replace: true });
+          return;
+        }
+        await loadHistory();
+      })
+      .catch((requestError: unknown) => {
+        if (active)
+          setError(
+            requestError instanceof Error
+              ? requestError.message
+              : "Unable to load payment settings",
+          );
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [navigate]);
+
+  useEffect(
+    () => () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    },
+    [previewUrl],
+  );
+
+  async function saveCompanyQr(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    setMessage("");
+    if (!image) {
+      setError("Choose a company QR image.");
+      return;
+    }
+    if (image.size > 2 * 1024 * 1024) {
+      setError("Company QR image must be 2 MB or smaller.");
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const body = new FormData();
+      body.set("payeeName", payeeName);
+      body.set("upiId", upiId);
+      body.set("password", password);
+      body.set("qrImage", image);
+      await sendWalletRequest("/admin/wallets/company-qr", { method: "POST", body });
+      await loadHistory();
+      setPassword("");
+      setImage(null);
+      setPreviewUrl("");
+      if (qrFileInput.current) qrFileInput.current.value = "";
+      setMessage("Company payment QR updated. Previous versions remain in the history.");
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error ? requestError.message : "Could not update payment QR",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="account-page section-shell content-page">
+      <section className="account-card content-card">
+        <p className="eyebrow">Admin</p>
+        <h1>Payment settings</h1>
+        <p>Upload or replace the company Add money QR and confirm the payee details.</p>
+        {loading ? <p role="status">Loading payment settings…</p> : null}
+        {error ? (
+          <p className="content-message content-message--error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        {message ? (
+          <p className="content-message" role="status">
+            {message}
+          </p>
+        ) : null}
+
+        <form className="content-upload-form" onSubmit={saveCompanyQr}>
+          <label className="form-field">
+            <span className="form-field__label">Payee name</span>
+            <input
+              autoComplete="organization"
+              className="form-control"
+              maxLength={160}
+              onChange={(event) => setPayeeName(event.target.value)}
+              required
+              value={payeeName}
+            />
+          </label>
+          <label className="form-field">
+            <span className="form-field__label">UPI ID</span>
+            <input
+              autoComplete="off"
+              className="form-control"
+              maxLength={255}
+              onChange={(event) => setUpiId(event.target.value)}
+              required
+              value={upiId}
+            />
+          </label>
+          <label className="form-field">
+            <span className="form-field__label">
+              Company QR image (PNG, JPEG, or WebP; max 2 MB)
+            </span>
+            <input
+              accept="image/png,image/jpeg,image/webp"
+              className="form-control"
+              ref={qrFileInput}
+              onChange={(event) => {
+                const nextImage = event.target.files?.[0] ?? null;
+                setImage(nextImage);
+                setPreviewUrl(nextImage ? URL.createObjectURL(nextImage) : "");
+              }}
+              required
+              type="file"
+            />
+          </label>
+          {previewUrl ? (
+            <div className="wallet-qr">
+              <p className="form-field__label">Selected image preview</p>
+              <img
+                className="company-qr-preview"
+                src={previewUrl}
+                alt="Selected company QR preview"
+              />
+            </div>
+          ) : null}
+          <label className="form-field">
+            <span className="form-field__label">Confirm with your admin password</span>
+            <input
+              autoComplete="current-password"
+              className="form-control"
+              onChange={(event) => setPassword(event.target.value)}
+              required
+              type="password"
+              value={password}
+            />
+          </label>
+          <button className="button button--primary" disabled={busy || loading} type="submit">
+            {history.length ? "Replace company QR" : "Upload company QR"}
+          </button>
+        </form>
+
+        <section className="wallet-section">
+          <h2>QR history</h2>
+          {history.length ? (
+            <div className="company-qr-history">
+              {history.map((revision) => (
+                <article className="member-package-card" key={revision.id}>
+                  <ProtectedImage
+                    imageUrl={revision.imageUrl}
+                    alt={`Company QR revision ${revision.id}`}
+                  />
+                  <p>
+                    <strong>{revision.payeeName}</strong> · {revision.upiId}
+                  </p>
+                  <p>
+                    Changed by {revision.changedBy.name} ({revision.changedBy.loginId}) ·{" "}
+                    {new Date(revision.createdAt).toLocaleString("en-IN", {
+                      timeZone: "Asia/Kolkata",
+                    })}
+                  </p>
+                  {revision.id === history[0]?.id ? <strong>Current QR</strong> : null}
+                </article>
+              ))}
+            </div>
+          ) : (
+            <p>
+              No company QR is configured. Add money submissions remain disabled until one is
+              uploaded.
+            </p>
+          )}
+        </section>
+        <Link className="button button--secondary" to="/admin">
+          Back to admin
+        </Link>
+      </section>
+    </main>
+  );
+}

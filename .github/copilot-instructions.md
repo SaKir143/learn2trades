@@ -15,7 +15,14 @@ before moving to the next.
 - Background work uses a MariaDB jobs table processed through a cron-triggered
   endpoint.
   Do not use Redis or long-running workers.
-- Use Razorpay for payments and Hostinger SMTP for email.
+- For Part 6 wallet funding, admins manage the company UPI QR and payee details in
+  payment settings; manually verify bank statements before crediting top-ups. Do not
+  use Razorpay unless a later task explicitly requests it.
+- Members may activate any member by User ID. For Part 9 refunds, only the activated
+  member may request a refund, even when another member paid. The request must be made
+  within 24 hours of activation and before any eBook download or video start. Refund
+  the payer's Main wallet; wallet top-ups are never refundable.
+- Use Hostinger SMTP for email.
 - Host on Hostinger Business web hosting. Node.js apps may stop when idle.
 - Use private S3-compatible storage and a video streaming service for protected files
   and pre-recorded videos.

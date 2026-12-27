@@ -80,6 +80,41 @@ npm run test:mariadb-content -w @learn2trades/api
 Remove-Item Env:RUN_MARIADB_CONTENT
 ```
 
+### Wallets, Add money, and package activation
+
+Members can view Main and Withdraw balances at `/dashboard/wallet`. Main is funded by
+admin-approved UPI QR top-ups or one-way transfers from the member's own Withdraw
+wallet; it can only pay for package activations. Withdraw holds available bonuses and
+supports a minimum Rs. 500 request (reserved from the balance) or a transfer to the
+same member's Main wallet. Pending bonus ledger entries are displayed separately and
+are not spendable.
+
+Admins upload or replace the company UPI QR, payee name, and UPI ID at
+`/admin/payment-settings`; each change requires the admin password again and is retained
+in the settings history. Members must verify the payee name before paying. If no QR is
+configured, Add money submissions are disabled. Members submit a unique 12-digit UTR
+and a private PNG, JPEG, or WebP screenshot. Admins compare the submission with the
+bank statement at `/admin/wallets`, then approve or reject it with a recorded reason.
+Screenshot and company QR image files are stored outside the public web root in
+`QR_TOPUP_STORAGE_DIR` (defaults to the operating system's temporary directory in
+development and tests). Production requires this setting to point to a durable private
+directory.
+
+Package activation is available from the wallet page for the member or another member
+by User ID. It uses the payer's Main wallet, activates only the recipient's next
+package at full price, records payer and recipient, and queues GST invoice generation.
+The 24-hour refund eligibility window is recorded and closed on the next activation;
+refund processing remains for Part 9. Razorpay checkout is not used.
+
+To apply the Part 6 migration and run the wallet/activation integration tests, first
+confirm `apps/api/.env` targets the local MariaDB 12.3 `learn2trades_test` database on
+port 3307, then run:
+
+```powershell
+npm run prisma:deploy -w @learn2trades/api
+npm run test:mariadb-wallets -w @learn2trades/api
+```
+
 ### Local database
 
 Use an empty MariaDB 12.3 development/test database (not production). On Windows,

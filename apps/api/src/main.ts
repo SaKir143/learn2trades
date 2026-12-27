@@ -11,6 +11,7 @@ import { adminContentRouter, memberPackagesRouter } from "./routes/content.js";
 import { ebooksRouter } from "./routes/ebooks.js";
 import { healthRouter } from "./routes/health.js";
 import { jobsRouter } from "./routes/jobs.js";
+import { adminWalletRouter, memberWalletRouter } from "./routes/wallets.js";
 import { errorHandler } from "./middleware/error.js";
 
 async function bootstrap() {
@@ -42,6 +43,8 @@ async function bootstrap() {
   server.use("/auth", authRouter);
   server.use("/api/admin/content", adminContentRouter);
   server.use("/api/packages", memberPackagesRouter);
+  server.use("/api/wallets", memberWalletRouter);
+  server.use("/api/admin/wallets", adminWalletRouter);
   server.use("/jobs", jobsRouter);
   server.use("/ebooks", ebooksRouter);
   server.use(errorHandler);

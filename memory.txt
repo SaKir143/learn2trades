@@ -1605,6 +1605,82 @@
 
 - None.
 
+## 2026-12-27 — Fix company QR upload server error
+
+### Prompt provided
+
+> Reported "Internal server error" when uploading the company QR on
+> `/admin/payment-settings`, alongside normal React DevTools and HMR notices.
+
+### What was built/changed
+
+- Diagnosed the upload failure as the missing `20261227140000_part6_company_payment_qr`
+  migration in the API's configured local database.
+- Applied the migration to local `learn2trades_test`; no application code was changed.
+
+### Files changed
+
+- `memory.txt`
+
+### Tests carried out and results
+
+- Migration status before repair: FAIL — the company QR migration was pending.
+- `prisma migrate deploy` against `learn2trades_test`: PASS.
+- Final migration status: PASS — database schema is up to date.
+- Running API health endpoint: PASS.
+- `git diff --check`: PASS.
+
+### Decisions
+
+- Applied the migration only to the local test database configured in `apps/api/.env`.
+- Left the user's running web and API processes alone; no production database was touched.
+
+### Pending
+
+- Refresh payment settings and retry the QR upload.
+
+## 2026-12-27 — Show submitted screenshots in Add money review
+
+### Prompt provided
+
+> Show the submitted payment screenshot in admin deposit requests.
+
+### What was built/changed
+
+- Corrected the screenshot URL returned by the admin top-up list to be relative to the
+  configured API base, avoiding a duplicated `/api` path.
+- Replaced the direct cross-origin `<img>` request with an authenticated fetch that
+  includes session credentials and renders the private image from a blob URL.
+- Added an integration assertion for the admin screenshot URL.
+
+### Files changed
+
+- `apps/api/src/services/wallets.ts`
+- `apps/api/src/services/wallets.integration.spec.ts`
+- `apps/web/src/site-pages/WalletPages.tsx`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Wallet tests using a disposable MariaDB 12.3 test database: PASS — 2 suites, 7 tests.
+- API typecheck: PASS. Web production build: PASS.
+- ESLint and Prettier checks on changed source: PASS.
+- API TypeScript compilation via `npx nest build`: PASS.
+- Standard API build: blocked at Prisma client regeneration by `EPERM` on its Windows
+  query-engine DLL while the API process is running.
+- `git diff --check`: PASS.
+
+### Decisions
+
+- Kept screenshot retrieval admin-authenticated and non-cacheable; the browser now
+  sends credentials while fetching the private screenshot.
+- Did not stop the user's running API service.
+
+### Pending
+
+- Restart the running API process to load the compiled URL change, then refresh
+  `/admin/wallets` and verify the submitted screenshot renders.
+
 ## 2026-12-27 — Responsive page container
 
 ### Prompt provided
@@ -1700,6 +1776,249 @@
 ### Decisions
 
 - Kept the existing card appearance and spacing while removing horizontal scrolling.
+
+### Pending
+
+- None.
+
+## 2026-12-27 — Part 6 wallets, QR top-ups, and package activation
+
+### Prompt provided
+
+> Implement Main and Withdraw wallets with integer-paise, append-only ledgers and
+> non-negative balances. Add member-generated company UPI QR top-ups with unique UTR,
+> private screenshot submission, and admin approval or rejection with a reason. Add
+> one-way Withdraw-to-Main transfers, reserved withdrawals with a Rs. 500 minimum,
+> and self/other-member next-package activation paid from the payer's Main wallet.
+> Activation must use the retry helper, update the recipient, store payer/recipient,
+> close the earlier refund right, call a Part 8 bonus stub for the recipient's sponsor,
+> and queue GST invoice work. Do not use Razorpay. Test concurrency, permissions,
+> approval idempotency, bonus availability, level order, and ledger reconciliation.
+
+### What was built/changed
+
+- Added Main/Withdraw wallet accounts, append-only wallet transactions, top-up and
+  decision records, payer/activation/refund fields on orders, and withdrawal
+  idempotency. Added MariaDB migrations, including database triggers preventing
+  wallet-ledger update or deletion.
+- Added locally generated UPI QR intents, duplicate-UTR rejection, private screenshot
+  storage and admin-only retrieval. Admin decisions require a recorded reason and
+  credit Main only on approval.
+- Added owner-scoped wallet summary, Withdraw-to-own-Main transfer, reserved
+  withdrawal requests, recipient lookup, and transactional/idempotent sequential
+  package activation. Activation uses integer paise, recipient sponsor bonus stub,
+  order payer/recipient data, prior-refund closure, and a unique GST invoice job.
+- Added member wallet/top-up/transfer/withdrawal/activation UI and admin top-up review
+  UI. Removed the unused Razorpay client, dependency, and environment variables.
+- Updated project instructions and README for the Part 6 QR flow, required UPI
+  settings, and production private screenshot directory.
+
+### Files changed
+
+- `.github/copilot-instructions.md`
+- `README.md`
+- `memory.txt`
+- `apps/api/.env.example`
+- `apps/api/package.json`
+- `apps/api/prisma/schema.prisma`
+- `apps/api/prisma/migrations/20261227121800_part6_wallets_and_activation/migration.sql`
+- `apps/api/prisma/migrations/20261227130000_part6_wallet_ledger_immutable/migration.sql`
+- `apps/api/prisma/migrations/20261227133000_part6_topup_review_reason/migration.sql`
+- `apps/api/scripts/test-wallets-mariadb.cjs`
+- `apps/api/src/main.ts`
+- `apps/api/src/routes/wallets.ts`
+- `apps/api/src/services/payments.ts` (removed)
+- `apps/api/src/services/wallet-bonus.ts`
+- `apps/api/src/services/wallets.ts`
+- `apps/api/src/services/wallets.spec.ts`
+- `apps/api/src/services/wallets.integration.spec.ts`
+- `apps/web/src/App.tsx`
+- `apps/web/src/site-pages/AccountPages.tsx`
+- `apps/web/src/site-pages/ContentPages.tsx`
+- `apps/web/src/site-pages/WalletPages.tsx`
+- `apps/web/src/styles/index.css`
+- `package-lock.json`
+
+### Tests carried out and results
+
+- Local MariaDB 12.3 migrations applied to `learn2trades_test`; empty-database
+  migration verification: PASS — 25 tables and all Part 6 migrations deployed.
+- Wallet integration tests on a disposable MariaDB 12.3 database: PASS — QR
+  generation, private screenshot authorization, approval/rejection reasons, duplicate
+  approval and UTR, insufficient funds, concurrent purchases and transfers, recipient
+  level sequence, other-member activation, pending bonus exclusion, Rs. 499/500
+  withdrawal rules, idempotency, ledger reconciliation, and ledger immutability.
+- Existing MariaDB auth: PASS — 12 tests. Content: PASS — 4 tests (2 opt-in tests
+  skipped). Transaction retry concurrency: PASS — 1 test.
+- Full Jest suite: PASS — 59 passed; 17 opt-in tests skipped.
+- API and web TypeScript checks: PASS. Full monorepo production build: PASS.
+- Changed TypeScript/JavaScript files lint: PASS. Repository Prettier check and
+  `git diff --check`: PASS.
+- Full repository `npm run lint`: FAIL — 43 unused-symbol errors in untouched
+  `html/js` legacy files; no Part 6 files reported.
+- No development server was started. No commit or push was made.
+
+### Decisions
+
+- UPI payee name/address are environment configuration; no company UPI details were
+  supplied. QR generation reports a configuration error until they are set.
+- Screenshot files use a private local directory; development/tests default to the OS
+  temporary directory, while production requires `QR_TOPUP_STORAGE_DIR`.
+- Pending bonus rows are visible but do not fund Withdraw. The Part 8 bonus service
+  remains a no-op hook; actual bonus rules/credits are not invented. Refund execution
+  remains out of scope until Part 9.
+- One canceled test bonus ledger row and its source order/member remain in the
+  persistent `learn2trades_test` database from an early failed integration attempt;
+  the ledger's append-only trigger prevents deleting it. Later wallet tests use and
+  clean up a disposable database.
+- Left the pre-existing `prompt.txt` modification untouched.
+
+### Pending
+
+- Configure the actual `UPI_PAYEE_ADDRESS`, `UPI_PAYEE_NAME`, and production private
+  screenshot storage directory before deployment.
+- Implement bonus rules/credits in Part 8 and refund processing in Part 9.
+- The legacy `html/js` lint errors remain outside this task.
+
+## 2026-12-27 — Confirmed Part 9 refund rule
+
+### Prompt provided
+
+> Record the confirmed Part 9 rule in project instructions: only the activated
+> member may request a refund, including when another member paid. Request must be
+> within 24 hours of activation and before any eBook download or video start. Return
+> funds to the payer's Main wallet. Wallet top-ups are never refunded. A member can
+> activate any member by User ID. Do not build refunds, commit, or push.
+
+### What was built/changed
+
+- Documented Part 9 refund eligibility, timing, access restriction, destination wallet,
+  and exclusion of wallet top-ups in the project instructions.
+- Documented that members may activate any member by User ID.
+- Did not implement refund behavior.
+
+### Files changed
+
+- `.github/copilot-instructions.md`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Documentation-only change; no application tests run.
+- `git diff --check`: PASS.
+
+### Decisions
+
+- Refund implementation remains out of scope until the Part 9 implementation task.
+- No commit or push made.
+
+### Pending
+
+- Implement the documented refund rule in Part 9.
+
+## 2026-12-27 — Admin-managed company QR for Add money
+
+### Prompt provided
+
+> Add an admin-uploaded company QR under payment settings. Accept PNG, JPEG, or WebP
+> up to 2 MB, validate its real file type, show a preview, require the admin password
+> again, audit who changed it and when, and retain prior images. Members see the QR,
+> payee name, UPI ID, download link, and payee warning above Add money details. Require
+> authentication to fetch the image, disable submissions if no QR exists, and enforce
+> a unique, exactly 12-digit UTR in browser and server. Test uploads, authorization,
+> missing QR, UTR, and mobile layout. Use the test database; do not commit or push.
+
+### What was built/changed
+
+- Added admin upload and replacement for company QR images with PNG/JPEG/WebP signature
+  checks, a 2 MB limit, admin password re-verification, and an admin preview/history.
+- Kept each QR revision and private image file, recorded the changing admin and time,
+  and wrote a corresponding audit log entry.
+- Added authenticated member QR metadata/image endpoints. Add money shows the payee
+  name, UPI ID, QR download, and payment warning; it reports temporary unavailability
+  and disables submission until a QR is configured.
+- Enforced an exact 12-digit UTR in the UI, API route, and wallet service; retained
+  database uniqueness for duplicate UTR rejection.
+- Removed the old generated-UPI-QR endpoint and unused QR-generation dependency.
+  Updated payment settings, private storage, and Add money documentation.
+
+### Files changed
+
+- `.github/copilot-instructions.md`
+- `README.md`
+- `memory.txt`
+- `apps/api/.env.example`
+- `apps/api/package.json`
+- `apps/api/prisma/schema.prisma`
+- `apps/api/prisma/migrations/20261227140000_part6_company_payment_qr/migration.sql`
+- `apps/api/src/routes/wallets.ts`
+- `apps/api/src/services/wallets.ts`
+- `apps/api/src/services/wallets.spec.ts`
+- `apps/api/src/services/wallets.integration.spec.ts`
+- `apps/web/src/App.tsx`
+- `apps/web/src/site-pages/AccountPages.tsx`
+- `apps/web/src/site-pages/WalletPages.tsx`
+- `apps/web/src/styles/index.css`
+- `package-lock.json`
+
+### Tests carried out and results
+
+- Wallet tests using the local MariaDB 12.3 test connection and a disposable migrated
+  database: PASS — 2 suites, 7 tests. Covered upload/replace, wrong and oversized files,
+  wrong password, member access denial, missing QR, authenticated image reads, retained
+  history/audit, invalid and duplicate UTRs, and prior-image access.
+- API and web TypeScript checks: PASS.
+- API and web production builds: PASS.
+- ESLint on changed API/web TypeScript files: PASS. Prettier checks: PASS.
+- Prisma schema formatting and `git diff --check`: PASS.
+- Browser inspection at a 390px viewport confirmed the payment settings page fits
+  without horizontal overflow; the Add money no-QR state showed the unavailable message
+  and disabled submit control.
+- Temporary web development server was stopped; port 3000 has no listener. No commit
+  or push was made.
+
+### Decisions
+
+- Kept QR history in append-only revision records and private files under
+  `QR_TOPUP_STORAGE_DIR/company-payment-qrs`; no new storage setting was introduced.
+- Used the existing QR storage directory, which must be configured as durable private
+  storage in production.
+
+### Pending
+
+- Admin must upload the actual company QR and payee details before members can add
+  money in a deployed environment.
+
+## 2026-12-27 — Mark footer logo as eager-loaded LCP image
+
+### Prompt provided
+
+> Reported React/Next.js browser console notices, including an LCP warning for the
+> imported logo image on `/admin`.
+
+### What was built/changed
+
+- Marked the footer logo's Next.js image as eager-loaded to follow the LCP warning's
+  recommendation.
+- Identified the React DevTools suggestion, microtask reordering notice, and HMR
+  connection message as development-runtime notices, not application errors.
+
+### Files changed
+
+- `apps/web/src/components/Footer.tsx`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Web production build: PASS.
+- ESLint for the footer component: PASS.
+- Prettier check: PASS.
+- No development server was started for this change.
+
+### Decisions
+
+- Applied eager loading only to the footer logo identified by the console warning;
+  left other images and normal development notices unchanged.
 
 ### Pending
 
