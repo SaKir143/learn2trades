@@ -9,6 +9,7 @@ import {
   MemberPackagesPage,
 } from "./site-pages/ContentPages";
 import {
+  AdminRefundsPage,
   AdminPaymentSettingsPage,
   AdminQrTopUpsPage,
   MemberWalletPage,
@@ -48,6 +49,7 @@ function AppLayout() {
         <Route path="/admin/content" element={<AdminContentManagementPage />} />
         <Route path="/admin/payment-settings" element={<AdminPaymentSettingsPage />} />
         <Route path="/admin/wallets" element={<AdminQrTopUpsPage />} />
+        <Route path="/admin/refunds" element={<AdminRefundsPage />} />
         <Route path="/:code" element={<ReferralRoute />} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>

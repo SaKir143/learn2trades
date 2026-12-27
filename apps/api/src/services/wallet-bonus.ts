@@ -40,19 +40,14 @@ export async function awardActivationBonus(
 ): Promise<void> {
   if (!input.recipientSponsorId) return;
 
-  await transaction.$queryRaw`
-    SELECT id FROM users WHERE id = ${input.recipientSponsorId} FOR UPDATE
-  `;
-  const [sponsor, order] = await Promise.all([
-    transaction.user.findUnique({
-      where: { id: input.recipientSponsorId },
-      select: { id: true, level: true, status: true },
-    }),
-    transaction.order.findUnique({
-      where: { id: input.orderId },
-      select: { package: { select: { level: true } } },
-    }),
-  ]);
+  const lockedSponsors = await transaction.$queryRaw<
+    Array<{ id: string; level: number; status: string }>
+  >`SELECT id, level, status FROM users WHERE id = ${input.recipientSponsorId} FOR UPDATE`;
+  const sponsor = lockedSponsors[0];
+  const order = await transaction.order.findUnique({
+    where: { id: input.orderId },
+    select: { package: { select: { level: true } } },
+  });
   if (!sponsor || !order) {
     throw new Error("Activation sponsor or order was not available for bonus evaluation");
   }
@@ -66,13 +61,30 @@ export async function awardActivationBonus(
   const availableAt = new Date(now.getTime() + BONUS_RELEASE_DELAY_MS);
   for (const bonus of bonuses) {
     const eligible =
-      sponsor.status === UserStatus.ACTIVE && sponsor.level >= bonus.minimumSponsorLevel;
+      sponsor.status.toLowerCase() === UserStatus.ACTIVE.toLowerCase() &&
+      sponsor.level >= bonus.minimumSponsorLevel;
+    let qualifiedByOrderId: string | null = null;
+    if (eligible) {
+      const qualificationLevel = Math.max(1, bonus.minimumSponsorLevel);
+      const qualificationOrders = await transaction.$queryRaw<Array<{ id: string }>>`
+        SELECT o.id
+          FROM orders o
+          INNER JOIN packages p ON p.id = o.package_id
+          WHERE o.user_id = ${sponsor.id}
+            AND o.status = 'paid'
+            AND o.activated_at IS NOT NULL
+            AND p.level = ${qualificationLevel}
+          ORDER BY o.activated_at DESC, o.id DESC
+          LIMIT 1 FOR UPDATE`;
+      qualifiedByOrderId = qualificationOrders[0]?.id ?? null;
+    }
     const entry = await transaction.ledgerEntry.create({
       data: {
         beneficiaryId: sponsor.id,
         type: bonus.type,
         amountPaise: bonus.amountPaise,
         sourceOrderId: input.orderId,
+        qualifiedByOrderId,
         status: eligible ? "PENDING" : "WASHED_OUT",
         availableAt: eligible ? availableAt : null,
       },

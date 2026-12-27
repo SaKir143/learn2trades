@@ -102,13 +102,54 @@ async function writeWalletEntry(
   await transaction.walletTransaction.create({ data: input });
 }
 
-type BonusReleaseResult = "released" | "not_pending" | "not_due";
+export async function creditWithdrawWalletForRefund(
+  transaction: Prisma.TransactionClient,
+  userId: string,
+  amountPaise: number,
+  refundId: string,
+) {
+  const wallet = await ensureWallet(transaction, userId, WalletType.WITHDRAW);
+  await lockRows(
+    transaction,
+    Prisma.sql`SELECT id FROM wallets WHERE id = ${wallet.id} FOR UPDATE`,
+  );
+  await changeWalletBalance(transaction, wallet.id, WalletDirection.CREDIT, amountPaise);
+  await writeWalletEntry(transaction, {
+    walletId: wallet.id,
+    direction: WalletDirection.CREDIT,
+    amountPaise,
+    type: "PACKAGE_REFUND",
+    referenceType: "refund",
+    referenceId: refundId,
+    idempotencyKey: `package-refund:${refundId}`,
+  });
+}
+
+type BonusReleaseResult = "released" | "not_pending" | "not_due" | "held";
 
 async function releasePendingBonusEntry(
   transaction: Prisma.TransactionClient,
   ledgerEntryId: string,
   dueAt?: Date,
 ): Promise<BonusReleaseResult> {
+  const candidate = await transaction.ledgerEntry.findUnique({
+    where: { id: ledgerEntryId },
+    select: { sourceOrderId: true, qualifiedByOrderId: true },
+  });
+  if (!candidate) {
+    throw new Error(`Bonus release references a missing ledger entry: ${ledgerEntryId}`);
+  }
+  const orderIds = [
+    ...new Set(
+      [candidate.sourceOrderId, candidate.qualifiedByOrderId].filter(
+        (id): id is string => id !== null,
+      ),
+    ),
+  ].sort();
+  await lockRows(
+    transaction,
+    Prisma.sql`SELECT id FROM orders WHERE id IN (${Prisma.join(orderIds)}) ORDER BY id FOR UPDATE`,
+  );
   await lockRows(
     transaction,
     Prisma.sql`SELECT id FROM ledger_entries WHERE id = ${ledgerEntryId} FOR UPDATE`,
@@ -122,6 +163,34 @@ async function releasePendingBonusEntry(
     throw new Error(`Pending bonus ${entry.id} has no release time`);
   }
   if (dueAt && entry.availableAt > dueAt) return "not_due";
+
+  const relatedOrderIds = [
+    ...new Set(
+      [entry.sourceOrderId, entry.qualifiedByOrderId].filter((id): id is string => id !== null),
+    ),
+  ];
+  const [openRefund, relatedOrders] = await Promise.all([
+    transaction.refund.findFirst({
+      where: { orderId: { in: relatedOrderIds }, status: "requested" },
+      select: { id: true },
+    }),
+    transaction.order.findMany({
+      where: { id: { in: relatedOrderIds } },
+      select: { refundClosedAt: true, refundHoldUntil: true },
+    }),
+  ]);
+  const releaseTime = dueAt ?? new Date();
+  if (
+    openRefund ||
+    relatedOrders.some(
+      (order) =>
+        order.refundClosedAt === null &&
+        order.refundHoldUntil !== null &&
+        order.refundHoldUntil > releaseTime,
+    )
+  ) {
+    return "held";
+  }
 
   const changed = await transaction.ledgerEntry.updateMany({
     where: {
@@ -162,8 +231,18 @@ export async function releasePendingBonusesForOrder(
   `;
   let released = 0;
   for (const { id } of entries) {
-    if ((await releasePendingBonusEntry(transaction, id)) === "released") {
+    const result = await releasePendingBonusEntry(transaction, id);
+    if (result === "released") {
       released += 1;
+      await transaction.job.updateMany({
+        where: { uniqueKey: `bonus:release:${id}`, status: JobStatus.PENDING },
+        data: { status: JobStatus.COMPLETED },
+      });
+    } else if (result === "not_pending") {
+      await transaction.job.updateMany({
+        where: { uniqueKey: `bonus:release:${id}`, status: JobStatus.PENDING },
+        data: { status: JobStatus.COMPLETED },
+      });
     }
   }
   return released;
@@ -269,7 +348,42 @@ export async function releaseDueBonuses(now = new Date(), batchSize = 100) {
   let released = 0;
 
   for (const { id } of jobs) {
+    const candidate = await prisma.job.findUnique({
+      where: { id },
+      select: { type: true, payload: true },
+    });
+    if (!candidate || candidate.type !== "bonus.release") continue;
+    const candidatePayload = candidate.payload;
+    const candidateLedgerEntryId =
+      typeof candidatePayload === "object" &&
+      candidatePayload !== null &&
+      !Array.isArray(candidatePayload) &&
+      "ledgerEntryId" in candidatePayload
+        ? candidatePayload.ledgerEntryId
+        : null;
+    if (typeof candidateLedgerEntryId !== "string") {
+      throw new Error(`Bonus release job ${id} has an invalid ledger entry reference`);
+    }
+    const candidateEntry = await prisma.ledgerEntry.findUnique({
+      where: { id: candidateLedgerEntryId },
+      select: { sourceOrderId: true, qualifiedByOrderId: true },
+    });
+    if (!candidateEntry) {
+      throw new Error(`Bonus release job ${id} references a missing ledger entry`);
+    }
+
     const didRelease = await withTransaction(prisma, async (transaction) => {
+      const relatedOrderIds = [
+        ...new Set(
+          [candidateEntry.sourceOrderId, candidateEntry.qualifiedByOrderId].filter(
+            (relatedOrderId): relatedOrderId is string => relatedOrderId !== null,
+          ),
+        ),
+      ].sort();
+      await lockRows(
+        transaction,
+        Prisma.sql`SELECT id FROM orders WHERE id IN (${Prisma.join(relatedOrderIds)}) ORDER BY id FOR UPDATE`,
+      );
       await lockRows(transaction, Prisma.sql`SELECT id FROM jobs WHERE id = ${id} FOR UPDATE`);
       const job = await transaction.job.findUnique({ where: { id } });
       if (!job || job.status !== JobStatus.PENDING || job.runAt > now) return false;
@@ -285,9 +399,44 @@ export async function releaseDueBonuses(now = new Date(), batchSize = 100) {
       if (typeof ledgerEntryId !== "string") {
         throw new Error(`Bonus release job ${job.id} has an invalid ledger entry reference`);
       }
+      if (ledgerEntryId !== candidateLedgerEntryId) {
+        throw new Error(`Bonus release job ${job.id} changed its ledger entry reference`);
+      }
+
+      const sourceOrder = await transaction.order.findUnique({
+        where: { id: candidateEntry.sourceOrderId },
+        select: {
+          userId: true,
+          refundEligibleUntil: true,
+          refundClosedAt: true,
+          refundHoldUntil: true,
+        },
+      });
+      if (!sourceOrder) {
+        throw new Error(`Bonus release job ${job.id} references a missing package order`);
+      }
+      if (
+        sourceOrder.refundClosedAt === null &&
+        (sourceOrder.refundEligibleUntil === null || sourceOrder.refundEligibleUntil > now)
+      ) {
+        return false;
+      }
+      const openRefund = await transaction.refund.findFirst({
+        where: { orderId: candidateEntry.sourceOrderId, status: "requested" },
+        select: { id: true },
+      });
+      if (openRefund || (sourceOrder.refundHoldUntil && sourceOrder.refundHoldUntil > now)) {
+        return false;
+      }
+      if (sourceOrder.refundClosedAt === null) {
+        await transaction.order.update({
+          where: { id: candidateEntry.sourceOrderId },
+          data: { refundClosedAt: sourceOrder.refundEligibleUntil },
+        });
+      }
 
       const releaseResult = await releasePendingBonusEntry(transaction, ledgerEntryId, now);
-      if (releaseResult === "not_due") return false;
+      if (releaseResult === "not_due" || releaseResult === "held") return false;
       if (releaseResult === "not_pending") {
         await transaction.job.update({
           where: { id: job.id },
@@ -801,7 +950,13 @@ export async function findActivationTarget(userId: string) {
   if (!target) throw new WalletError(404, "Member not found");
   const nextPackage = await prisma.package.findUnique({
     where: { level: target.level + 1 },
-    select: { level: true, name: true, pricePaise: true, gstRate: true },
+    select: {
+      level: true,
+      name: true,
+      pricePaise: true,
+      refundFeePaise: true,
+      gstRate: true,
+    },
   });
   if (!nextPackage) throw new WalletError(409, "This member has no further package to activate");
   return {
@@ -839,6 +994,13 @@ export async function activatePackage(
 
     const lockedRecipient = lockedUsers.find((user) => user.id === recipient.id);
     if (!lockedRecipient) throw new WalletError(404, "Member not found");
+    const openRefund = await transaction.refund.findFirst({
+      where: { openUserId: lockedRecipient.id, status: "requested" },
+      select: { id: true },
+    });
+    if (openRefund) {
+      throw new WalletError(409, "A package refund request is pending for this member");
+    }
     const previousActivation = await transaction.$queryRaw<
       Array<{
         id: string;
@@ -886,6 +1048,7 @@ export async function activatePackage(
         payerId,
         packageId: nextPackage.id,
         pricePaise: nextPackage.pricePaise,
+        refundFeePaise: nextPackage.refundFeePaise,
         gstRate: nextPackage.gstRate,
         status: "paid",
         activationKey,

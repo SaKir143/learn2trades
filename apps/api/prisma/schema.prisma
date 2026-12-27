@@ -68,6 +68,7 @@ model User {
   passwordResetTokens PasswordResetToken[]
   orders              Order[]
   contentAccess       ContentAccess[]
+  creditNotes         CreditNote[]
   ledgerEntries       LedgerEntry[]        @relation("LedgerBeneficiary")
   matrixNodes         MatrixNode[]
   wallets             Wallet[]
@@ -77,6 +78,7 @@ model User {
   withdrawalRequests  WithdrawalRequest[]
   consents            Consent[]
   auditLogs           AuditLog[]           @relation("AuditUser")
+  refundRequests      Refund[]           @relation("RefundOpenMember")
 
   @@index([sponsorId])
   @@index([status, level])
@@ -138,6 +140,7 @@ model Package {
   level          Int              @unique @db.UnsignedTinyInt
   name           String           @db.VarChar(80)
   pricePaise     Int              @map("price_paise") @db.UnsignedInt
+  refundFeePaise Int              @default(0) @map("refund_fee_paise") @db.UnsignedInt
   gstRate        Decimal          @map("gst_rate") @db.Decimal(5, 2)
   createdAt      DateTime         @default(now()) @map("created_at") @db.DateTime(3)
   updatedAt      DateTime         @updatedAt @map("updated_at") @db.DateTime(3)
@@ -148,27 +151,31 @@ model Package {
 }
 
 model Order {
-  id                  String          @id @default(cuid()) @db.VarChar(30)
-  userId              String          @map("user_id") @db.VarChar(30)
-  payerId             String?         @map("payer_id") @db.VarChar(30)
-  packageId           String          @map("package_id") @db.VarChar(30)
-  pricePaise          Int             @map("price_paise") @db.UnsignedInt
-  gstRate             Decimal         @map("gst_rate") @db.Decimal(5, 2)
-  status              String          @default("pending") @db.VarChar(32)
-  activationKey       String?         @unique @map("activation_key") @db.VarChar(191)
-  activatedAt         DateTime?       @map("activated_at") @db.DateTime(3)
-  refundEligibleUntil DateTime?       @map("refund_eligible_until") @db.DateTime(3)
-  refundClosedAt      DateTime?       @map("refund_closed_at") @db.DateTime(3)
-  createdAt           DateTime        @default(now()) @map("created_at") @db.DateTime(3)
-  updatedAt           DateTime        @updatedAt @map("updated_at") @db.DateTime(3)
-  user                User            @relation(fields: [userId], references: [id], onDelete: Restrict)
-  payer               User?           @relation("OrderPayer", fields: [payerId], references: [id], onDelete: Restrict)
-  package             Package         @relation(fields: [packageId], references: [id], onDelete: Restrict)
-  payments            Payment[]
-  invoices            Invoice[]
-  refunds             Refund[]
-  contentAccess       ContentAccess[]
-  ledgerEntries       LedgerEntry[]
+  id                     String          @id @default(cuid()) @db.VarChar(30)
+  userId                 String          @map("user_id") @db.VarChar(30)
+  payerId                String?         @map("payer_id") @db.VarChar(30)
+  packageId              String          @map("package_id") @db.VarChar(30)
+  pricePaise             Int             @map("price_paise") @db.UnsignedInt
+  refundFeePaise         Int             @default(0) @map("refund_fee_paise") @db.UnsignedInt
+  gstRate                Decimal         @map("gst_rate") @db.Decimal(5, 2)
+  status                 String          @default("pending") @db.VarChar(32)
+  activationKey          String?         @unique @map("activation_key") @db.VarChar(191)
+  activatedAt            DateTime?       @map("activated_at") @db.DateTime(3)
+  refundEligibleUntil    DateTime?       @map("refund_eligible_until") @db.DateTime(3)
+  refundClosedAt         DateTime?       @map("refund_closed_at") @db.DateTime(3)
+  refundHoldUntil        DateTime?       @map("refund_hold_until") @db.DateTime(3)
+  createdAt              DateTime        @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt              DateTime        @updatedAt @map("updated_at") @db.DateTime(3)
+  user                   User            @relation(fields: [userId], references: [id], onDelete: Restrict)
+  payer                  User?           @relation("OrderPayer", fields: [payerId], references: [id], onDelete: Restrict)
+  package                Package         @relation(fields: [packageId], references: [id], onDelete: Restrict)
+  payments               Payment[]
+  invoices               Invoice[]
+  refunds                Refund[]
+  creditNotes            CreditNote[]
+  contentAccess          ContentAccess[]
+  ledgerEntries          LedgerEntry[]
+  qualifiedLedgerEntries LedgerEntry[]   @relation("BonusQualificationOrder")
 
   @@index([userId, status])
   @@index([packageId])
@@ -218,19 +225,50 @@ model Invoice {
 }
 
 model Refund {
-  id               String   @id @default(cuid()) @db.VarChar(30)
-  orderId          String   @map("order_id") @db.VarChar(30)
-  paymentId        String   @map("payment_id") @db.VarChar(30)
-  gatewayReference String?  @unique @map("gateway_reference") @db.VarChar(191)
-  amountPaise      Int      @map("amount_paise") @db.UnsignedInt
-  status           String   @default("requested") @db.VarChar(32)
-  createdAt        DateTime @default(now()) @map("created_at") @db.DateTime(3)
-  order            Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
-  payment          Payment  @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  id               String      @id @default(cuid()) @db.VarChar(30)
+  orderId          String      @map("order_id") @db.VarChar(30)
+  openUserId       String?     @map("open_user_id") @db.VarChar(30)
+  paymentId        String?     @map("payment_id") @db.VarChar(30)
+  gatewayReference String?     @unique @map("gateway_reference") @db.VarChar(191)
+  amountPaise      Int         @map("amount_paise") @db.UnsignedInt
+  feePaise         Int         @default(0) @map("fee_paise") @db.UnsignedInt
+  status           String      @default("requested") @db.VarChar(32)
+  declineReason    String?     @map("decline_reason") @db.VarChar(500)
+  idempotencyKey   String?     @unique @map("idempotency_key") @db.VarChar(191)
+  declinedAt       DateTime?   @map("declined_at") @db.DateTime(3)
+  resolvedAt       DateTime?   @map("resolved_at") @db.DateTime(3)
+  payerNotifiedAt  DateTime?   @map("payer_notified_at") @db.DateTime(3)
+  createdAt        DateTime    @default(now()) @map("created_at") @db.DateTime(3)
+  order            Order       @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  openMember       User?       @relation("RefundOpenMember", fields: [openUserId], references: [id], onDelete: Restrict)
+  payment          Payment?    @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  creditNote       CreditNote?
 
-  @@index([orderId])
+  @@unique([openUserId])
+  @@index([orderId, status])
   @@index([paymentId])
   @@map("refunds")
+}
+
+model CreditNote {
+  id              String   @id @default(cuid()) @db.VarChar(30)
+  refundId        String   @unique @map("refund_id") @db.VarChar(30)
+  orderId         String   @map("order_id") @db.VarChar(30)
+  recipientUserId String   @map("recipient_user_id") @db.VarChar(30)
+  creditNoteNo    String   @unique @map("credit_note_no") @db.VarChar(80)
+  invoiceNo       String?  @map("invoice_no") @db.VarChar(80)
+  recipientName   String   @map("recipient_name") @db.VarChar(160)
+  amountPaise     Int      @map("amount_paise") @db.UnsignedInt
+  feePaise        Int      @default(0) @map("fee_paise") @db.UnsignedInt
+  gstRate         Decimal  @map("gst_rate") @db.Decimal(5, 2)
+  issuedAt        DateTime @default(now()) @map("issued_at") @db.DateTime(3)
+  refund          Refund   @relation(fields: [refundId], references: [id], onDelete: Restrict)
+  order           Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  recipient       User     @relation(fields: [recipientUserId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@index([recipientUserId, issuedAt])
+  @@map("credit_notes")
 }
 
 model ContentItem {
@@ -290,24 +328,27 @@ model BonusRule {
 }
 
 model LedgerEntry {
-  id            String            @id @default(cuid()) @db.VarChar(30)
-  beneficiaryId String            @map("beneficiary_id") @db.VarChar(30)
-  type          String            @db.VarChar(40)
-  amountPaise   Int               @map("amount_paise") @db.UnsignedInt
-  sourceOrderId String            @map("source_order_id") @db.VarChar(30)
-  ruleId        String?           @map("rule_id") @db.VarChar(30)
-  status        LedgerEntryStatus @default(PENDING)
-  availableAt   DateTime?         @map("available_at") @db.DateTime(3)
-  reversesId    String?           @map("reverses_id") @db.VarChar(30)
-  createdAt     DateTime          @default(now()) @map("created_at") @db.DateTime(3)
-  beneficiary   User              @relation("LedgerBeneficiary", fields: [beneficiaryId], references: [id], onDelete: Restrict)
-  sourceOrder   Order             @relation(fields: [sourceOrderId], references: [id], onDelete: Restrict)
-  rule          BonusRule?        @relation(fields: [ruleId], references: [id], onDelete: Restrict)
-  reverses      LedgerEntry?      @relation("LedgerReversals", fields: [reversesId], references: [id], onDelete: Restrict)
-  reversedBy    LedgerEntry[]     @relation("LedgerReversals")
+  id                 String            @id @default(cuid()) @db.VarChar(30)
+  beneficiaryId      String            @map("beneficiary_id") @db.VarChar(30)
+  type               String            @db.VarChar(40)
+  amountPaise        Int               @map("amount_paise") @db.UnsignedInt
+  sourceOrderId      String            @map("source_order_id") @db.VarChar(30)
+  qualifiedByOrderId String?           @map("qualified_by_order_id") @db.VarChar(30)
+  ruleId             String?           @map("rule_id") @db.VarChar(30)
+  status             LedgerEntryStatus @default(PENDING)
+  availableAt        DateTime?         @map("available_at") @db.DateTime(3)
+  reversesId         String?           @map("reverses_id") @db.VarChar(30)
+  createdAt          DateTime          @default(now()) @map("created_at") @db.DateTime(3)
+  beneficiary        User              @relation("LedgerBeneficiary", fields: [beneficiaryId], references: [id], onDelete: Restrict)
+  sourceOrder        Order             @relation(fields: [sourceOrderId], references: [id], onDelete: Restrict)
+  qualifiedByOrder   Order?            @relation("BonusQualificationOrder", fields: [qualifiedByOrderId], references: [id], onDelete: Restrict)
+  rule               BonusRule?        @relation(fields: [ruleId], references: [id], onDelete: Restrict)
+  reverses           LedgerEntry?      @relation("LedgerReversals", fields: [reversesId], references: [id], onDelete: Restrict)
+  reversedBy         LedgerEntry[]     @relation("LedgerReversals")
 
   @@unique([sourceOrderId, type, beneficiaryId])
   @@index([beneficiaryId, status, availableAt])
+  @@index([beneficiaryId, qualifiedByOrderId, status])
   @@index([ruleId])
   @@index([reversesId])
   @@map("ledger_entries")

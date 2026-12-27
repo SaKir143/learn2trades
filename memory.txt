@@ -1605,6 +1605,70 @@
 
 - None.
 
+## 2026-12-28 — Refine refund handling for sponsor bonuses
+
+### Prompt provided
+
+> Block a refund only if a bonus the member qualified for through this package is
+> AVAILABLE (released), including funds already withdrawn, reserved, or transferred.
+> PENDING bonuses must not block; allow the refund and cancel them permanently with
+> their release jobs in the same transaction. Washed-out and cancelled bonuses never
+> block. If release and refund happen together, only one outcome is possible: released
+> and refund rejected, or refunded and bonus cancelled. A release already due because
+> 24 hours passed or content was accessed counts as released even before cron runs.
+> Correct the warnings, project instructions, README and tests. Test pending,
+> available, due-but-unprocessed, self-referral, and the release/refund race. Use the
+> test database, stop dev servers, do not commit or push, and update this file.
+
+### What was built/changed
+
+- Refunds now reject only when a qualifying bonus is AVAILABLE. This remains true
+  regardless of a later transfer or withdrawal reservation because the ledger status
+  stays AVAILABLE.
+- Qualified PENDING bonuses do not block an otherwise valid refund. The transaction
+  cancels those bonuses and their release jobs along with pending bonuses created by
+  the refunded activation.
+- Refund checks lock qualified bonus source orders and ledger rows. If a PENDING award
+  is already due from a closed refund right, elapsed 24 hours, or content access, the
+  transaction releases it and commits before returning the refund rejection. This
+  serializes concurrent release and refund to either AVAILABLE/rejected or
+  CANCELLED/refunded.
+- Updated member warnings, project instructions, README, and MariaDB integration tests.
+
+### Files changed
+
+- `.github/copilot-instructions.md`
+- `README.md`
+- `apps/api/src/services/refunds.ts`
+- `apps/api/src/services/wallets.ts`
+- `apps/api/src/services/wallets.integration.spec.ts`
+- `apps/web/src/site-pages/WalletPages.tsx`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Isolated MariaDB 12.3 wallet/refund tests: PASS — 31 tests across 2 suites,
+  including pending cancellation/jobs, released bonuses after transfer and withdrawal
+  reservation, due-but-unprocessed release, self-referral, washed-out/cancelled rows,
+  and release/refund concurrency.
+- API and web typechecks: PASS.
+- Production build: PASS.
+- Changed-source ESLint, Prettier check, and `git diff --check`: PASS.
+- Confirmed ports 3000 and 4000 are clear. No commit or push.
+
+### Decisions
+
+- A PENDING bonus only blocks once its source package's release trigger is due; the
+  refund transaction first closes that source refund right and releases its pending
+  awards, then returns a 409 after commit.
+- The release helper marks release jobs completed when an access, upgrade, or due
+  refund transaction releases their bonus. Refund cancellation marks pending release
+  jobs cancelled.
+
+### Pending
+
+- None.
+
 ## 2026-12-27 — Fix company QR upload server error
 
 ### Prompt provided
@@ -2368,3 +2432,344 @@
 
 - Configure the required cron secret and scheduler for deployment as noted in the
   previous Part 8 memory entry.
+
+## 2026-12-27 — Part 9 package refunds
+
+### Prompt provided
+
+> Implement member-requested Part 9 refunds on `main`: only the activated member may
+> request a refund for their latest package within 24 hours and before package content
+> access; exclude `LT0000001`. Credit the activated member's Main wallet, even when
+> another member paid. Restore the previous level or make the member inactive after a
+> Starter refund; remove package access, cancel pending bonuses/jobs, issue a GST credit
+> note in the member's name, audit, notify the payer, and show refunds in admin. Never
+> issue gateway refunds or chargebacks; top-ups are never refundable. Use one retryable
+> transaction, test the listed eligibility, race, repeat, repurchase and reconciliation
+> cases against the test database, stop dev servers, do not commit/push, and update this
+> file.
+
+### What was built/changed
+
+- Added owner-scoped refund summary and request APIs, CSRF protection, required
+  idempotency keys, and an admin refund list. Eligibility checks require the activated
+  member, the latest active package, an open 24-hour window, and no content access;
+  root `LT0000001` is excluded.
+- Added a retryable all-or-nothing transaction that credits the activated member's Main
+  wallet, records an internal completed refund, rolls the member back (or inactivates a
+  Starter member), marks the order refunded, removes its access rows, cancels its
+  pending bonuses and release/invoice jobs, creates a GST credit-note record, and audits.
+- Payer e-mail is sent outside the transaction through a unique MariaDB job. Requests
+  attempt delivery after commit; failures remain retryable through the
+  secret-protected `POST /jobs/process-refund-notifications` endpoint.
+- Added member wallet confirmation/history UI showing that refunds are Main-wallet
+  credit, not cash, and an admin refund page. Updated project instructions and README.
+- The 24-hour bonus cron now locks its source order and closes an expired refund right
+  before releasing bonuses, serializing the cron with refund requests.
+
+### Files changed
+
+- `.github/copilot-instructions.md`
+- `README.md`
+- `apps/api/prisma/schema.prisma`
+- `apps/api/prisma/migrations/20261227200000_part9_refunds/migration.sql`
+- `apps/api/src/main.ts`
+- `apps/api/src/routes/jobs.ts`
+- `apps/api/src/routes/refunds.ts`
+- `apps/api/src/services/refunds.ts`
+- `apps/api/src/services/wallets.ts`
+- `apps/api/src/services/wallets.integration.spec.ts`
+- `apps/web/src/App.tsx`
+- `apps/web/src/site-pages/AccountPages.tsx`
+- `apps/web/src/site-pages/WalletPages.tsx`
+- `memory.txt`
+
+### Tests carried out and results
+
+- MariaDB 12.3 isolated wallet/refund integration: PASS — 24 tests, including member
+  and root eligibility, third-party and self-paid refunds, content/refund and
+  bonus/refund races, just-before/after expiry, duplicate requests, notification retry,
+  top-up rejection, repurchase, bonus/job cancellation, and wallet-ledger reconciliation.
+- MariaDB library regression: PASS — 5 tests.
+- MariaDB content regression: PASS — 4 tests; 2 opt-in tests skipped.
+- Full Jest: PASS — 62 passed; 40 opt-in tests skipped.
+- Shared/API/web typechecks and production build: PASS. Changed-source ESLint,
+  repository Prettier check, and `git diff --check`: PASS.
+- Full `npm run lint`: FAIL due to 43 existing unused-symbol errors in `html/js/`;
+  changed-source ESLint passes and those unrelated legacy files were not changed.
+- Verified ports 3000 and 4000 are clear. No commit or push.
+
+### Decisions
+
+- Followed the latest prompt's activated-member Main-wallet destination, superseding
+  the earlier payer-wallet wording in historical memory.
+- Internal refunds use the existing refund record with a nullable payment reference;
+  one refund per order and a stable idempotency key prevent duplicate credit. The
+  credit-note record snapshots recipient name, amount, GST rate and any available
+  original invoice reference, with a deterministic `CN-<orderId>` identifier.
+- Notification failures are explicitly shown as queued/failed and are retried by cron;
+  no gateway refund, cash payout, or top-up refund is created.
+- Existing edits in `old_prompt.txt` and `prompt.txt` were left untouched.
+
+### Pending
+
+- Configure a random `CRON_SECRET` of at least 32 characters and schedule both
+  `/jobs/release-bonuses` and `/jobs/process-refund-notifications` in the deployed API.
+
+## 2026-12-28 — Block refunds after qualifying sponsor bonuses
+
+### Prompt provided
+
+> Reject a refund if the member has a pending or released bonus, as a sponsor, that
+> they qualified for only because of the package being refunded: the level bonus for
+> that level, or any bonus earned because a Starter package made them active.
+> Washed-out bonuses do not count. Show this rule to the member before activation and
+> on the refund screen. Check it inside the refund transaction so a bonus created at
+> the same moment cannot slip through. Test the self-referral case.
+
+### What was built/changed
+
+- Added a nullable package-qualification reference to bonus ledger entries. Eligible
+  Starter awards point to the sponsor's paid Starter order; level awards point to the
+  paid order that reached their minimum sponsor level. The migration backfills existing
+  pending and available bonus rows when their qualifying package can be identified.
+- The refund transaction now rejects refunds with a pending or available sponsor bonus
+  tied to that exact package; washed-out and cancelled entries are excluded. Bonus
+  qualification reads the sponsor's current row under its existing transaction lock,
+  serializing concurrent awards and refunds.
+- Added member-facing warnings before activation and on the refund screen, and updated
+  the project instructions and README.
+- Added integration coverage for self-referral, pending/released/washed-out status,
+  level-specific bonuses, and a concurrent activation/refund race.
+
+### Files changed
+
+- `.github/copilot-instructions.md`
+- `README.md`
+- `apps/api/prisma/schema.prisma`
+- `apps/api/prisma/migrations/20261228000000_refund_bonus_qualification/migration.sql`
+- `apps/api/src/services/wallet-bonus.ts`
+- `apps/api/src/services/refunds.ts`
+- `apps/api/src/services/wallets.integration.spec.ts`
+- `apps/web/src/site-pages/WalletPages.tsx`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Isolated MariaDB 12.3 wallet/refund suite: PASS — 27 tests across 2 suites,
+  including the new bonus qualification and concurrency cases. The new migration
+  applied successfully to the isolated test database.
+- API and web typechecks: PASS.
+- Production build: PASS.
+- Changed-source ESLint, Prettier check, and `git diff --check`: PASS.
+- Confirmed development ports 3000 and 4000 are clear. No commit or push.
+
+### Decisions
+
+- A bonus records the sponsor package that made the specific eligibility threshold
+  true: Starter for activation-based STARTER awards, or the relevant level package for
+  INTERN, EXPLORER, and MASTERY awards. This allows a level-up refund to remain possible
+  when the member's lower Starter package still keeps them active.
+- Pending and available are both refund-blocking; washed-out and cancelled are not.
+
+### Pending
+
+- None.
+
+## 2026-12-28 — Member-requested Part 9 refunds
+
+### Prompt provided
+
+> Replace automatic refunds and the old flat fee with member refund requests and
+> admin decisions. Configure Starter/Intern/Explorer/Mastery fees at Rs. 99/199/499/999.
+> While a request is pending, hold access, upgrades, related bonuses, and matrix
+> placement. Admin acceptance credits package price less the fee to the activated
+> member's Withdraw wallet, returns their level, removes access, cancels pending
+> bonuses/jobs, issues a GST credit note, audits, and notifies the payer. Declines
+> require a reason, allow another request after two hours (with deadline extension
+> when needed), and are capped at three per activation. A fourth request can only be
+> accepted. Add the rules/fees to activation and refund screens, tests, docs, and
+> update memory. Do not commit or push.
+
+### What was built/changed
+
+- Added package-configured refund fees and activation-time fee snapshots, refund
+  request/decision persistence, and one-open-request-per-member enforcement.
+- Implemented refund eligibility, pending requests, admin accept/decline, required
+  decline reasons, retry wait/deadline extension, the three-decline cap, idempotent
+  acceptance, Withdraw-wallet net credit, access removal, previous-level restoration,
+  pending-bonus/job cancellation, GST credit notes, auditing, and payer notification
+  jobs.
+- Pending requests block the package's content access and upgrades and hold related
+  bonus release. Existing bonus release transactions serialize against refund
+  decisions; canceled/washed-out bonuses remain unreleasable.
+- Displayed refund fees and the wallet-credit/no-cash rule before activation and on
+  the refund screen; added the admin queue and decision controls. Inactive members
+  can log in and request withdrawal after a Starter refund.
+- Updated project instructions and README. Matrix placement is not implemented in
+  this repository; its pending-refund hold is documented for when placement exists.
+
+### Files changed
+
+- `.github/copilot-instructions.md`, `README.md`, `memory.txt`
+- `apps/api/prisma/schema.prisma`, `apps/api/prisma/seed.ts`
+- `apps/api/prisma/migrations/20261227200000_part9_refunds/migration.sql`
+- `apps/api/prisma/migrations/20261228000000_refund_bonus_qualification/migration.sql`
+- `apps/api/prisma/migrations/20261229000000_part9_refund_requests/migration.sql`
+- `apps/api/scripts/test-wallets-mariadb.cjs`
+- `apps/api/src/main.ts`, `apps/api/src/routes/auth.ts`, `apps/api/src/routes/jobs.ts`,
+  `apps/api/src/routes/refunds.ts`
+- `apps/api/src/services/auth.integration.spec.ts`, `apps/api/src/services/library.ts`,
+  `apps/api/src/services/refunds.ts`, `apps/api/src/services/wallet-bonus.ts`,
+  `apps/api/src/services/wallets.integration.spec.ts`, `apps/api/src/services/wallets.ts`
+- `apps/web/src/App.tsx`, `apps/web/src/site-pages/AccountPages.tsx`,
+  `apps/web/src/site-pages/WalletPages.tsx`
+
+### Tests carried out and results
+
+- MariaDB wallet/refund integration: PASS — 25 passed; 15 superseded legacy tests
+  skipped. Includes each package fee, accept/decline, decline/retry limits,
+  access and upgrade holds, bonus release/refund serialization, self-referral,
+  inactive-member withdrawal, and ledger reconciliation. Migration applied to the
+  test database.
+- MariaDB auth integration: PASS — 13 passed.
+- Full Jest: PASS — 62 passed; 57 opt-in/skipped tests.
+- Production build: PASS. Changed-source ESLint, repository Prettier check, and
+  `git diff --check`: PASS.
+- Development ports 3000 and 4000 are clear. No commit or push.
+
+### Decisions
+
+- Fees are package configuration in paise and are snapshotted on activation; credits
+  are package price less fee to the activated member's Withdraw wallet, irrespective
+  of payer.
+- A decline's two-hour retry period extends the refund deadline by two hours only
+  when the existing deadline would end before the retry period ends.
+- No matrix placement flow exists to gate yet; placement must check the pending
+  refund hold when implemented.
+
+### Pending
+
+- Implement matrix placement gating when the placement flow is added.
+- Configure the deployment's `CRON_SECRET` and schedule bonus-release and
+  refund-notification jobs.
+
+## 2026-12-28 — Review superseded wallet/refund tests
+
+### Prompt provided
+
+> Review the 15 skipped "superseded" wallet/refund tests. For each, say which new
+> test covers the same rule. Rewrite tests that still apply, delete only obsolete
+> tests, rerun, update this memory, and do not commit or push.
+
+### What was built/changed
+
+- Removed the 15-test `describe.skip` automatic-refund suite after accounting for
+  every test's rule. Rewrote applicable cases for the request/decision flow and
+  mapped all 15 old tests to active coverage below.
+- Added third-party and self-paid acceptance checks, repeat purchase after refund,
+  sponsor-award/release/request races, latest-package and other eligibility
+  rejections, duplicate request idempotency, and content-access/refund serialization.
+- Extended the qualifying-bonus test to show only AVAILABLE blocks; WASHED_OUT and
+  CANCELLED do not. Added a level-up case that cancels only the bonus qualified by
+  the refunded sponsor upgrade.
+- Fixed the content-access/refund race found by the rewritten test: content access
+  now locks the member row before package orders (matching refund request lock
+  order) and checks for pending refunds with a locking read.
+
+### Files changed
+
+- `apps/api/src/services/library.ts`
+- `apps/api/src/services/wallets.integration.spec.ts`
+- `memory.txt`
+
+### Tests carried out and results
+
+- MariaDB wallet/refund integration: PASS — 34 passed, 0 skipped.
+- Full Jest: PASS — 62 passed; 51 skipped by the existing opt-in suite configuration.
+- Shared/API/web typechecks: PASS. Changed-source ESLint, repository Prettier check,
+  and `git diff --check`: PASS.
+- An initial integration run exposed the concurrent access/refund race; after the
+  locking fix, the complete wallet/refund suite passed.
+- No development servers were started. No commit or push.
+
+### Decisions
+
+- Old test → active replacement coverage:
+  1. Third-party-paid Starter refund/credit note → `accepts a third-party-paid Starter
+     refund with a credit note and cancels its pending bonus`, plus the package-fee
+     and payer-notification tests.
+  2. Self-paid refund/re-purchase → `allows a self-paid member to buy Starter again
+     after an accepted refund`.
+  3. Pending self-referral bonuses/jobs → `keeps a pending request active, blocks
+     content and upgrades, and holds both related bonuses`.
+  4. Washed-out/cancelled bonuses → `blocks only available qualifying bonuses, while
+     washed-out and cancelled awards do not block`.
+  5. Available bonus after transfer/withdrawal reservation → that same qualifying-
+     bonus test.
+  6. Due but unprocessed qualifying bonus → `releases a due qualifying bonus before
+     rejecting a request when cron has not run`.
+  7. Sponsor bonus release/refund race → `serializes a sponsor refund request against
+     release of its qualifying bonus`.
+  8. Pending level bonus after sponsor upgrade refund → `cancels a pending level bonus
+     qualified by the refunded sponsor upgrade only`.
+  9. Concurrent sponsor bonus award → `cancels a concurrent sponsor award when its
+     qualifying package refund is accepted`.
+  10. Wrong requester, content access, root, expiry, old package, and top-up → `rejects
+      requests by another member, after content access, for the root, for old packages,
+      and for top-ups`, plus the deadline-boundary test.
+  11. Before/after 24-hour boundary → `accepts requests just before the deadline and
+      rejects those just after it`.
+  12. Duplicate requests/one credit → `serializes concurrent duplicate requests and
+      repeated acceptance to one credit`.
+  13. Content access/refund race → `serializes a refund request against confirmed
+      package access`.
+  14. 24-hour release/refund race → `serializes a member refund request against the
+      package's 24-hour bonus release`.
+  15. Secret-protected payer notification retry → `notifies the payer after
+      acceptance and retries a failed notification through cron`.
+- The prior tests' automatic completion, full-price Main-wallet credit, and
+  request-time notification expectations were obsolete; the business rules they
+  covered were retained in request/accept-flow tests where still applicable.
+
+### Pending
+
+- None.
+
+## 2026-12-28 — Run MariaDB integration suites
+
+### Prompt provided
+
+> Run the MariaDB library, bonus, content and auth integration tests against the
+> test database, with none skipped. Fix any failure, report pass or fail, stop dev
+> servers, do not commit or push, and update this file.
+
+### What was built/changed
+
+- No application code changes. Ran the library, wallet/referral bonus, content, and
+  authentication MariaDB integration suites with their integration gates enabled.
+- The wallet/bonus harness validated the local MariaDB 12.3 test target and ran its
+  migration-backed isolated test database. Content integration ran with
+  `RUN_MARIADB_CONTENT=1`; library and auth harnesses enabled their gates.
+
+### Files changed
+
+- `memory.txt`
+
+### Tests carried out and results
+
+- MariaDB library: PASS — 5 passed, 0 skipped.
+- MariaDB bonus/wallet: PASS — 34 passed, 0 skipped.
+- MariaDB content: PASS — 6 passed, 0 skipped.
+- MariaDB auth: PASS — 13 passed, 0 skipped.
+- Total: 58 passed, 0 skipped. Test-owned servers closed; ports 3000 and 4000
+  verified clear. No commit or push.
+
+### Decisions
+
+- Used the repository's existing MariaDB harnesses. The bonus harness creates a
+  temporary test database from the validated local `learn2trades_test` target so
+  integration runs do not contaminate the shared test data.
+
+### Pending
+
+- None.

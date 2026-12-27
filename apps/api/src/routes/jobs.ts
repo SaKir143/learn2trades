@@ -6,6 +6,7 @@ import { prisma } from "../lib/prisma.js";
 import { sendApiError } from "../middleware/error.js";
 import { requireAuth } from "../middleware/auth.js";
 import { releaseDueBonuses } from "../services/wallets.js";
+import { processDueRefundNotifications } from "../services/refunds.js";
 
 export const jobsRouter = Router();
 
@@ -35,6 +36,18 @@ jobsRouter.post("/release-bonuses", async (request, response, next) => {
   }
   try {
     response.json({ released: await releaseDueBonuses() });
+  } catch (error) {
+    next(error);
+  }
+});
+
+jobsRouter.post("/process-refund-notifications", async (request, response, next) => {
+  if (!hasCronSecret(request)) {
+    sendApiError(response, 401, "Cron authorization required");
+    return;
+  }
+  try {
+    response.json({ sent: await processDueRefundNotifications() });
   } catch (error) {
     next(error);
   }

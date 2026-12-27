@@ -36,7 +36,13 @@ type WalletSummary = {
 type ActivationTarget = {
   userId: string;
   fullName: string;
-  nextPackage: { level: number; name: string; pricePaise: number; gstRate: number };
+  nextPackage: {
+    level: number;
+    name: string;
+    pricePaise: number;
+    refundFeePaise: number;
+    gstRate: number;
+  };
 };
 
 type AdminTopUp = {
@@ -63,6 +69,81 @@ type CompanyPaymentQr = {
 type CompanyPaymentQrRevision = CompanyPaymentQr & {
   createdAt: string;
   changedBy: { name: string; loginId: string };
+};
+
+type MemberRefundSummary = {
+  eligibleOrder: {
+    id: string;
+    packagePricePaise: number;
+    feePaise: number;
+    amountPaise: number;
+    activatedAt: string;
+    refundEligibleUntil: string;
+    requestAvailableAt: string | null;
+    canRequest: boolean;
+    declineCount: number;
+    package: { level: number; name: string };
+  } | null;
+  openRefund: {
+    id: string;
+    amountPaise: number;
+    feePaise: number;
+    createdAt: string;
+    order: { package: { name: string; level: number } };
+  } | null;
+  refunds: {
+    id: string;
+    amountPaise: number;
+    feePaise: number;
+    status: string;
+    declineReason: string | null;
+    declinedAt: string | null;
+    resolvedAt: string | null;
+    createdAt: string;
+    payerNotifiedAt: string | null;
+    order: {
+      package: { name: string; level: number };
+      payer: { userId: string; fullName: string } | null;
+    };
+    creditNote: {
+      creditNoteNo: string;
+      recipientName: string;
+      invoiceNo: string | null;
+      amountPaise: number;
+      feePaise: number;
+      gstRate: string;
+      issuedAt: string;
+    } | null;
+  }[];
+};
+
+type AdminRefund = {
+  id: string;
+  amountPaise: number;
+  feePaise: number;
+  status: string;
+  declineReason: string | null;
+  declinedAt: string | null;
+  resolvedAt: string | null;
+  declineCount: number;
+  createdAt: string;
+  payerNotifiedAt: string | null;
+  payerNotificationStatus: string;
+  order: {
+    id: string;
+    refundEligibleUntil: string | null;
+    package: { name: string; level: number };
+    user: { userId: string; fullName: string };
+    payer: { userId: string; fullName: string } | null;
+  };
+  creditNote: {
+    creditNoteNo: string;
+    recipientName: string;
+    invoiceNo: string | null;
+    amountPaise: number;
+    gstRate: string;
+    issuedAt: string;
+  } | null;
 };
 
 async function responseError(response: Response) {
@@ -155,6 +236,7 @@ function idempotencyKey() {
 
 export function MemberWalletPage() {
   const [summary, setSummary] = useState<WalletSummary | null>(null);
+  const [refundSummary, setRefundSummary] = useState<MemberRefundSummary | null>(null);
   const [sessionId, setSessionId] = useState("");
   const [amount, setAmount] = useState("");
   const [utr, setUtr] = useState("");
@@ -170,6 +252,7 @@ export function MemberWalletPage() {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [showRefundConfirmation, setShowRefundConfirmation] = useState(false);
   const navigate = useNavigate();
   const operationKeys = useRef(new Map<string, { fingerprint: string; key: string }>());
   const companyQrObjectUrl = useRef<string | null>(null);
@@ -190,6 +273,12 @@ export function MemberWalletPage() {
     const response = await fetch(`${apiBase()}/wallets`, { credentials: "include" });
     if (!response.ok) throw new Error(await responseError(response));
     setSummary((await response.json()) as WalletSummary);
+  }
+
+  async function loadRefundSummary() {
+    const response = await fetch(`${apiBase()}/refunds`, { credentials: "include" });
+    if (!response.ok) throw new Error(await responseError(response));
+    setRefundSummary((await response.json()) as MemberRefundSummary);
   }
 
   async function loadCompanyQr() {
@@ -225,7 +314,7 @@ export function MemberWalletPage() {
         }
         setSessionId(session.loginId);
         setTargetUserId(session.loginId);
-        await Promise.all([loadSummary(), loadCompanyQr()]);
+        await Promise.all([loadSummary(), loadCompanyQr(), loadRefundSummary()]);
       })
       .catch((requestError: unknown) => {
         if (active)
@@ -348,6 +437,32 @@ export function MemberWalletPage() {
     }, "Package activated.");
   }
 
+  async function requestRefund() {
+    const order = refundSummary?.eligibleOrder;
+    if (!order) return;
+    const key = getOperationKey("refund", `${order.id}:${order.declineCount}`);
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const response = await sendWalletRequest(`/refunds/${encodeURIComponent(order.id)}`, {
+        method: "POST",
+        headers: { "Idempotency-Key": key },
+      });
+      await response.json();
+      setShowRefundConfirmation(false);
+      clearOperationKey("refund");
+      setMessage(
+        "Refund request submitted. Your account stays active while it is pending; package access and upgrades are paused until the admin decides.",
+      );
+      await Promise.all([loadSummary(), loadRefundSummary()]);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Refund request failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <main className="account-page section-shell content-page">
       <section className="account-card content-card">
@@ -386,6 +501,146 @@ export function MemberWalletPage() {
                 </p>
               </article>
             </div>
+
+            <section className="wallet-section">
+              <h2>Package refunds</h2>
+              {refundSummary?.openRefund ? (
+                <article className="member-package-card">
+                  <p className="eyebrow">Admin review pending</p>
+                  <h3>
+                    {refundSummary.openRefund.order.package.name} ·{" "}
+                    {formatPaise(refundSummary.openRefund.amountPaise)} after fee
+                  </h3>
+                  <p>
+                    Your account remains active. This package's downloads and playback and any
+                    upgrade are paused until the admin accepts or declines. Related bonuses and
+                    matrix placement are held while the request is pending.
+                  </p>
+                  <p>
+                    If accepted, {formatPaise(refundSummary.openRefund.amountPaise)} will be
+                    credited to your Withdraw wallet;{" "}
+                    {formatPaise(refundSummary.openRefund.feePaise)} is the separately recorded fee.
+                    This is not a cash or gateway refund.
+                  </p>
+                </article>
+              ) : null}
+              {refundSummary?.eligibleOrder ? (
+                <article className="member-package-card">
+                  <p className="eyebrow">
+                    {refundSummary.eligibleOrder.package.name} · Level{" "}
+                    {refundSummary.eligibleOrder.package.level}
+                  </p>
+                  <h3>{formatPaise(refundSummary.eligibleOrder.amountPaise)} to Withdraw</h3>
+                  <p>
+                    Package price: {formatPaise(refundSummary.eligibleOrder.packagePricePaise)} ·
+                    Refund fee: {formatPaise(refundSummary.eligibleOrder.feePaise)}
+                  </p>
+                  <p>
+                    Requests are available until{" "}
+                    {new Date(refundSummary.eligibleOrder.refundEligibleUntil).toLocaleString(
+                      "en-IN",
+                      { timeZone: "Asia/Kolkata" },
+                    )}
+                    , before any eBook download or video start from this package.
+                  </p>
+                  <p>
+                    Only you, as the activated member, may request. The admin may accept or decline
+                    with a reason. While pending, your account stays active, but package access,
+                    upgrades, related bonuses, and matrix placement are held. Acceptance returns you
+                    to the previous level (Starter becomes inactive), removes access, cancels
+                    related pending bonuses and credits the net amount to Withdraw; the payer is
+                    notified. A released sponsor bonus qualified only through this package blocks
+                    the request, including funds already withdrawn, reserved, or transferred.
+                    Pending bonuses are held while your request is open and cancelled if accepted.
+                    Washed-out and cancelled bonuses do not block.
+                  </p>
+                  {refundSummary.eligibleOrder.declineCount >= 3 ? (
+                    <p>
+                      This activation has already had three declines. A fourth request can only be
+                      accepted.
+                    </p>
+                  ) : null}
+                  {!refundSummary.eligibleOrder.canRequest &&
+                  refundSummary.eligibleOrder.requestAvailableAt ? (
+                    <p>
+                      You can request again after{" "}
+                      {new Date(refundSummary.eligibleOrder.requestAvailableAt).toLocaleString(
+                        "en-IN",
+                        { timeZone: "Asia/Kolkata" },
+                      )}
+                      .
+                    </p>
+                  ) : null}
+                  <button
+                    className="button button--secondary"
+                    disabled={busy || !refundSummary.eligibleOrder.canRequest}
+                    onClick={() => setShowRefundConfirmation(true)}
+                    type="button"
+                  >
+                    Request package refund
+                  </button>
+                </article>
+              ) : (
+                <p>No package is currently eligible for a refund.</p>
+              )}
+              {showRefundConfirmation && refundSummary?.eligibleOrder ? (
+                <article
+                  aria-labelledby="refund-confirmation-title"
+                  aria-modal="true"
+                  className="member-package-card wallet-confirm"
+                  role="alertdialog"
+                >
+                  <h3 id="refund-confirmation-title">Confirm package refund</h3>
+                  <p>
+                    This submits a request for admin review; it does not immediately refund you. If
+                    accepted, {formatPaise(refundSummary.eligibleOrder.amountPaise)} will be
+                    credited to your Withdraw wallet after the{" "}
+                    {formatPaise(refundSummary.eligibleOrder.feePaise)} fee is deducted. It is not a
+                    cash or gateway refund.
+                  </p>
+                  <p>
+                    Your account remains active while pending. This package's access and upgrades
+                    will be paused. The payer will be notified after the admin's decision.
+                  </p>
+                  <button
+                    className="button button--primary"
+                    disabled={busy}
+                    onClick={() => void requestRefund()}
+                    type="button"
+                  >
+                    {busy ? "Submitting…" : "Submit refund request"}
+                  </button>
+                  <button
+                    className="button button--ghost"
+                    disabled={busy}
+                    onClick={() => setShowRefundConfirmation(false)}
+                    type="button"
+                  >
+                    Cancel
+                  </button>
+                </article>
+              ) : null}
+              <ul className="wallet-ledger">
+                {(refundSummary?.refunds ?? []).map((refund) => (
+                  <li key={refund.id}>
+                    <span>
+                      {refund.order.package.name} · {refund.status} ·{" "}
+                      {new Date(refund.createdAt).toLocaleString("en-IN", {
+                        timeZone: "Asia/Kolkata",
+                      })}
+                      {refund.creditNote
+                        ? ` · Credit note ${refund.creditNote.creditNoteNo} · ${refund.creditNote.gstRate}% GST`
+                        : ""}
+                      {refund.declineReason ? ` · Reason: ${refund.declineReason}` : ""}
+                    </span>
+                    <strong>
+                      {formatPaise(refund.amountPaise)} · fee {formatPaise(refund.feePaise)}
+                    </strong>
+                  </li>
+                ))}
+                {refundSummary?.refunds.length === 0 ? <li>No package refunds yet.</li> : null}
+              </ul>
+            </section>
 
             <section className="wallet-section">
               <h2>Add money</h2>
@@ -535,6 +790,23 @@ export function MemberWalletPage() {
                   <p>
                     {formatPaise(target.nextPackage.pricePaise)} including{" "}
                     {target.nextPackage.gstRate}% GST
+                  </p>
+                  <p>
+                    The activated member may request a refund within 24 hours and before downloading
+                    or playing package content; an admin will accept or decline it with a reason.
+                    After a decline, the member may request again after two hours. If that wait
+                    passes the refund deadline, the request window extends by two hours after the
+                    wait. There can be at most three declines per activation; a fourth request can
+                    only be accepted. If accepted, {formatPaise(target.nextPackage.refundFeePaise)}{" "}
+                    is deducted and{" "}
+                    {formatPaise(target.nextPackage.pricePaise - target.nextPackage.refundFeePaise)}{" "}
+                    is credited to the activated member's Withdraw wallet, even when someone else
+                    paid. The member stays active during review; access, upgrades, related bonuses,
+                    and matrix placement are held. Acceptance returns the member to the previous
+                    level (Starter becomes inactive). A released sponsor bonus qualified only by
+                    this package blocks a request, including funds withdrawn, reserved, or
+                    transferred. Pending bonuses are held while review is pending and cancelled if
+                    accepted; washed-out and cancelled bonuses do not block.
                   </p>
                   <button
                     className="button button--primary"
@@ -982,6 +1254,207 @@ export function AdminPaymentSettingsPage() {
             </p>
           )}
         </section>
+        <Link className="button button--secondary" to="/admin">
+          Back to admin
+        </Link>
+      </section>
+    </main>
+  );
+}
+
+export function AdminRefundsPage() {
+  const [refunds, setRefunds] = useState<AdminRefund[]>([]);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [busyRefundId, setBusyRefundId] = useState("");
+  const [declineReasons, setDeclineReasons] = useState<Record<string, string>>({});
+  const [loading, setLoading] = useState(true);
+  const navigate = useNavigate();
+
+  async function loadRefunds() {
+    const response = await fetch(`${apiBase()}/admin/refunds`, { credentials: "include" });
+    if (!response.ok) throw new Error(await responseError(response));
+    setRefunds((await response.json()) as AdminRefund[]);
+  }
+
+  async function resolveRefund(refundId: string, decision: "accept" | "decline") {
+    setBusyRefundId(refundId);
+    setError("");
+    setMessage("");
+    try {
+      const reason = declineReasons[refundId]?.trim();
+      const response = await sendWalletRequest(
+        `/admin/refunds/${encodeURIComponent(refundId)}/${decision}`,
+        {
+          method: "POST",
+          ...(decision === "decline"
+            ? {
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ reason }),
+              }
+            : {}),
+        },
+      );
+      await response.json();
+      setMessage(
+        decision === "accept" ? "Refund accepted." : "Refund declined and member notified.",
+      );
+      await loadRefunds();
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Unable to resolve refund");
+    } finally {
+      setBusyRefundId("");
+    }
+  }
+
+  useEffect(() => {
+    let active = true;
+    void fetchSession()
+      .then(async (session) => {
+        if (!active) return;
+        if (!session) {
+          navigate("/login", { replace: true });
+          return;
+        }
+        if (session.role !== "admin") {
+          navigate("/dashboard", { replace: true });
+          return;
+        }
+        await loadRefunds();
+      })
+      .catch((requestError: unknown) => {
+        if (active)
+          setError(requestError instanceof Error ? requestError.message : "Unable to load refunds");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [navigate]);
+
+  return (
+    <main className="account-page section-shell content-page">
+      <section className="account-card content-card">
+        <p className="eyebrow">Admin</p>
+        <h1>Package refunds</h1>
+        {loading ? <p role="status">Loading refunds…</p> : null}
+        {message ? (
+          <p className="content-message" role="status">
+            {message}
+          </p>
+        ) : null}
+        {error ? (
+          <p className="content-message content-message--error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <div className="wallet-admin-list">
+          {refunds.map((refund) => (
+            <article className="member-package-card" key={refund.id}>
+              <div className="content-row">
+                <div>
+                  <p className="eyebrow">
+                    {refund.order.user.fullName} · {refund.order.user.userId}
+                  </p>
+                  <h2>
+                    {refund.order.package.name} · {formatPaise(refund.amountPaise)} net
+                  </h2>
+                </div>
+                <span className="package-status">{refund.status}</span>
+              </div>
+              <p>
+                Activated member: {refund.order.user.userId}. Payer:{" "}
+                {refund.order.payer
+                  ? `${refund.order.payer.fullName} · ${refund.order.payer.userId}`
+                  : "Unavailable"}
+              </p>
+              <p>
+                Refund fee: {formatPaise(refund.feePaise)} · Declines for this activation:{" "}
+                {refund.declineCount} of 3
+              </p>
+              {refund.status === "requested" ? (
+                <p>
+                  Pending request. Access and upgrades are paused; related bonuses and matrix
+                  placement are held.
+                </p>
+              ) : null}
+              {refund.declineReason ? <p>Decline reason: {refund.declineReason}</p> : null}
+              <p>
+                Credit note: {refund.creditNote?.creditNoteNo ?? "Unavailable"} ·{" "}
+                {refund.creditNote?.recipientName ?? "No recipient"} ·{" "}
+                {refund.creditNote ? `${refund.creditNote.gstRate}% GST` : "GST rate unavailable"}
+              </p>
+              {refund.creditNote?.invoiceNo ? (
+                <p>Original invoice: {refund.creditNote.invoiceNo}</p>
+              ) : null}
+              {refund.creditNote ? (
+                <p>
+                  Credit note amount: {formatPaise(refund.creditNote.amountPaise)} net, fee recorded
+                  separately.
+                </p>
+              ) : null}
+              <p>
+                Payer notification: {refund.payerNotificationStatus}
+                {refund.payerNotifiedAt
+                  ? ` · ${new Date(refund.payerNotifiedAt).toLocaleString("en-IN", {
+                      timeZone: "Asia/Kolkata",
+                    })}`
+                  : ""}
+              </p>
+              <p>
+                Requested{" "}
+                {new Date(refund.createdAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}
+                {refund.resolvedAt
+                  ? ` · Resolved ${new Date(refund.resolvedAt).toLocaleString("en-IN", {
+                      timeZone: "Asia/Kolkata",
+                    })}`
+                  : ""}
+              </p>
+              {refund.status === "requested" ? (
+                <div className="content-upload-form">
+                  <button
+                    className="button button--primary"
+                    disabled={busyRefundId !== ""}
+                    onClick={() => void resolveRefund(refund.id, "accept")}
+                    type="button"
+                  >
+                    {busyRefundId === refund.id ? "Saving…" : "Accept refund"}
+                  </button>
+                  <label className="form-field">
+                    <span className="form-field__label">Decline reason</span>
+                    <textarea
+                      className="form-control"
+                      maxLength={500}
+                      onChange={(event) =>
+                        setDeclineReasons((current) => ({
+                          ...current,
+                          [refund.id]: event.target.value,
+                        }))
+                      }
+                      required
+                      value={declineReasons[refund.id] ?? ""}
+                    />
+                  </label>
+                  <button
+                    className="button button--secondary"
+                    disabled={
+                      busyRefundId !== "" ||
+                      refund.declineCount >= 3 ||
+                      !declineReasons[refund.id]?.trim()
+                    }
+                    onClick={() => void resolveRefund(refund.id, "decline")}
+                    type="button"
+                  >
+                    Decline with reason
+                  </button>
+                </div>
+              ) : null}
+            </article>
+          ))}
+          {!loading && refunds.length === 0 ? <p>No package refunds.</p> : null}
+        </div>
         <Link className="button button--secondary" to="/admin">
           Back to admin
         </Link>

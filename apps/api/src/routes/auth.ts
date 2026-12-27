@@ -3,7 +3,6 @@ import argon2 from "argon2";
 import { Router } from "express";
 import jwt from "jsonwebtoken";
 import { z } from "zod";
-import { UserStatus } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
 import { sendApiError } from "../middleware/error.js";
 import { createRateLimiter } from "../middleware/rate-limit.js";
@@ -161,10 +160,6 @@ authRouter.post("/login", requireCsrf, loginRateLimit, async (request, response,
       const user = await prisma.user.findUnique({ where: { userId: input.loginId } });
       if (!user || !(await argon2.verify(user.passwordHash, input.password))) {
         sendApiError(response, 401, "Invalid login ID or password");
-        return;
-      }
-      if (user.status !== UserStatus.ACTIVE) {
-        sendApiError(response, 403, "Account is inactive");
         return;
       }
       if (user.mustChangePassword) {

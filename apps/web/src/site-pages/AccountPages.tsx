@@ -168,6 +168,9 @@ function PlaceholderPage({ requiredRole }: { requiredRole: "member" | "admin" })
             <Link className="button button--secondary" to="/admin/wallets">
               Review Add money requests
             </Link>
+            <Link className="button button--secondary" to="/admin/refunds">
+              Review package refunds
+            </Link>
           </>
         )}
         <button className="button button--primary" type="button" onClick={logout}>

@@ -51,15 +51,15 @@ async function main() {
 
     const target = await mysql.createConnection(targetUrl.toString());
     const packageData = [
-      ["walletpart6starter", 1, "Starter", 59900],
-      ["walletpart6intern", 2, "Intern", 119900],
-      ["walletpart6explorer", 3, "Explorer", 249900],
-      ["walletpart6mastery", 4, "Mastery", 599900],
+      ["walletpart6starter", 1, "Starter", 59900, 9900],
+      ["walletpart6intern", 2, "Intern", 119900, 19900],
+      ["walletpart6explorer", 3, "Explorer", 249900, 49900],
+      ["walletpart6mastery", 4, "Mastery", 599900, 99900],
     ];
-    for (const [id, level, name, pricePaise] of packageData) {
+    for (const [id, level, name, pricePaise, refundFeePaise] of packageData) {
       await target.execute(
-        "INSERT INTO packages (id, level, name, price_paise, gst_rate, created_at, updated_at) VALUES (?, ?, ?, ?, 18, NOW(3), NOW(3))",
-        [id, level, name, pricePaise],
+        "INSERT INTO packages (id, level, name, price_paise, refund_fee_paise, gst_rate, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 18, NOW(3), NOW(3))",
+        [id, level, name, pricePaise, refundFeePaise],
       );
     }
     await target.end();

@@ -102,7 +102,7 @@ async function findOwnedOrder(userId: string, contentItemId: string) {
       userId,
       status: "paid",
       activatedAt: { not: null },
-      refunds: { none: { status: { in: refundedStatuses } } },
+      refunds: { none: { status: { in: [...refundedStatuses, "requested"] } } },
       package: { packageContent: { some: { contentItemId } } },
       contentAccess: { some: { userId, contentItemId } },
     },
@@ -180,7 +180,7 @@ export async function listMemberLibrary(userId: string) {
       userId,
       status: "paid",
       activatedAt: { not: null },
-      refunds: { none: { status: { in: refundedStatuses } } },
+      refunds: { none: { status: { in: [...refundedStatuses, "requested"] } } },
     },
     orderBy: { activatedAt: "desc" },
     select: {
@@ -274,6 +274,7 @@ export async function requestLibraryAccess(
       };
     }
 
+    await transaction.$queryRaw(Prisma.sql`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`);
     const orders = await transaction.$queryRaw<Array<{ id: string }>>(
       Prisma.sql`SELECT o.id
         FROM orders o
@@ -285,7 +286,7 @@ export async function requestLibraryAccess(
           AND NOT EXISTS (
             SELECT 1 FROM refunds r
             WHERE r.order_id = o.id
-              AND r.status IN ('completed', 'refunded', 'succeeded')
+              AND r.status IN ('requested', 'completed', 'refunded', 'succeeded')
           )
         ORDER BY o.activated_at DESC
         LIMIT 1
@@ -322,6 +323,14 @@ export async function requestLibraryAccess(
     ]);
     if (!order || !contentItem || !order.activatedAt) {
       throw new LibraryError(404, "Content not found");
+    }
+    const pendingRefund = await transaction.$queryRaw<Array<{ id: string }>>(
+      Prisma.sql`SELECT id FROM refunds
+        WHERE order_id = ${orderId} AND status = 'requested'
+        LIMIT 1 FOR UPDATE`,
+    );
+    if (pendingRefund.length > 0) {
+      throw new LibraryError(409, "Package access is paused while its refund request is pending");
     }
     const now = new Date();
     const refundRightIsOpen = hasActiveRefundWindow(order, now);

@@ -129,20 +129,56 @@ directory.
 Package activation is available from the wallet page for the member or another member
 by User ID. It uses the payer's Main wallet, activates only the recipient's next
 package at full price, records payer and recipient, and queues GST invoice generation.
-The 24-hour refund eligibility window is recorded and closed on the next activation;
-refund processing remains for Part 9. Razorpay checkout is not used.
+The 24-hour refund eligibility window is recorded and closed on the next activation.
+Razorpay checkout is not used.
 
 Referral bonuses are awarded to the activated member's sponsor, regardless of who paid.
 Eligible bonuses release to the sponsor's Withdraw wallet on the earliest of confirmed
 first content access, 24 hours after activation via cron, or activation of the next
 package. Upgrade-triggered releases share the transaction that closes the previous
 package's refund right. Washed-out and cancelled awards are never released, and each
-activation is released independently.
+activation is released independently. A pending package refund and its post-decline
+retry window hold related bonuses until the refund right finally ends.
 Configure a random `CRON_SECRET` of at least 32 characters in `apps/api/.env`, then
 schedule authenticated `POST /jobs/release-bonuses` requests with
 `Authorization: Bearer <CRON_SECRET>`.
 
-To run the wallet, activation, and referral bonus integration tests, first confirm
+### Package refunds
+
+The activated member can request a refund from `/dashboard/wallet` for their latest
+package, within 24 hours of activation and before any eBook download or video start from
+that package. The seeded root account `LT0000001` is excluded. Fees are configured per
+package and snapshotted at activation: Starter Rs. 99, Intern Rs. 199, Explorer Rs. 499,
+Mastery Rs. 999. A request goes to the admin queue at `/admin/refunds`; it is not
+automatic. While pending, the member stays active, but access to that package and
+upgrades are paused. Related pending sponsor and member bonuses, and matrix placement,
+are held. Only one request may be open for a member.
+
+An accepted request credits package price minus the fee to the activated member's
+Withdraw wallet, even if another member paid. This is wallet credit, not cash or a
+gateway refund. One retryable transaction returns the member to the previous level
+(Starter becomes inactive, but the member can still log in and request withdrawal),
+removes package access, cancels related pending bonuses and release jobs, records a GST
+credit note in the member's name with net amount and fee
+separately, and audits the decision. Top-ups are never refundable. A declined request
+requires an admin reason, keeps the member active, and restores access. The member may
+request again after two hours; if the refund deadline would expire before that wait ends,
+the request window extends by two hours after the wait. There can be at most three
+declines per activation; a fourth request can only be accepted.
+
+Only an AVAILABLE sponsor bonus qualified through the package blocks a request, including
+funds withdrawn, reserved, or transferred. Pending bonuses do not block the request, but
+are held during review and cancelled with the release jobs if accepted. Washed-out and
+cancelled bonuses never block. Request/decision transactions serialize against content
+access, package upgrades, and bonus release. Matrix placement is not yet implemented;
+when added, placement must check and respect the pending-refund hold.
+
+The payer is notified by Hostinger SMTP after an admin decision. Notification work is
+queued in the MariaDB jobs table and retried through the secret-protected
+`POST /jobs/process-refund-notifications` cron endpoint; schedule it with the same
+`CRON_SECRET` as the bonus release endpoint.
+
+To run the wallet, activation, referral bonus, and package refund integration tests, first confirm
 `apps/api/.env` targets the local MariaDB 12.3 `learn2trades_test` database on port
 3307, then run:
 
