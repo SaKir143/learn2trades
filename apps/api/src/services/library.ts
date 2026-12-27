@@ -4,6 +4,7 @@ import { PDFDocument, StandardFonts, degrees, rgb } from "pdf-lib";
 import { prisma } from "../lib/prisma.js";
 import { withTransaction } from "../lib/transaction.js";
 import { getContentAdapters } from "./content.js";
+import { releasePendingBonusesForOrder } from "./wallets.js";
 
 const SIGNED_LINK_TTL_SECONDS = 5 * 60;
 const ROOT_MEMBER_USER_ID = "LT0000001";
@@ -322,13 +323,28 @@ export async function requestLibraryAccess(
     if (!order || !contentItem || !order.activatedAt) {
       throw new LibraryError(404, "Content not found");
     }
-    if (!anyOrderAccess && !confirm && hasActiveRefundWindow(order, new Date())) {
+    const now = new Date();
+    const refundRightIsOpen = hasActiveRefundWindow(order, now);
+    if (!anyOrderAccess && !confirm && refundRightIsOpen) {
       return { requiresConfirmation: true as const };
     }
     if (!existingAccess) {
       await transaction.contentAccess.create({
         data: { userId, orderId, contentItemId },
       });
+    }
+    if ((confirm || anyOrderAccess) && refundRightIsOpen) {
+      const closed = await transaction.order.updateMany({
+        where: {
+          id: orderId,
+          refundClosedAt: null,
+          refundEligibleUntil: { gt: now },
+        },
+        data: { refundClosedAt: now },
+      });
+      if (closed.count === 1) {
+        await releasePendingBonusesForOrder(transaction, orderId);
+      }
     }
     return {
       requiresConfirmation: false as const,

@@ -40,6 +40,12 @@ before moving to the next.
   placement transactions. Its callback may be retried, so keep external calls such as
   payments and email outside the callback. Keep MariaDB 12.3's
   `innodb_snapshot_isolation` enabled.
+- Release pending bonuses once, when their package's refund right ends: on confirmed
+  first eBook/video access, 24 hours after activation via cron, or activation of the
+  next package, whichever happens first. Access and upgrade releases must share the
+  transaction that closes the refund right and must affect only that activation's
+  bonuses. Cancelling an access warning changes nothing; washed-out and cancelled
+  bonuses are never released.
 - Write tests for business rules.
 - Do not invent business rules; ask for clarification.
 - Do not build matrix bonus amounts, triggers, depth limits, or re-entry.

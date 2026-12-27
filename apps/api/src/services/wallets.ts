@@ -3,10 +3,18 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import argon2 from "argon2";
-import { Prisma, QrTopUpStatus, UserStatus, WalletDirection, WalletType } from "@prisma/client";
+import {
+  JobStatus,
+  LedgerEntryStatus,
+  Prisma,
+  QrTopUpStatus,
+  UserStatus,
+  WalletDirection,
+  WalletType,
+} from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
 import { withTransaction } from "../lib/transaction.js";
-import { awardActivationBonus } from "./wallet-bonus.js";
+import { awardActivationBonus, REFERRAL_BONUS_TYPES } from "./wallet-bonus.js";
 
 const MAX_PAISA = 4_294_967_295;
 const MIN_WITHDRAWAL_PAISE = 50_000;
@@ -94,6 +102,73 @@ async function writeWalletEntry(
   await transaction.walletTransaction.create({ data: input });
 }
 
+type BonusReleaseResult = "released" | "not_pending" | "not_due";
+
+async function releasePendingBonusEntry(
+  transaction: Prisma.TransactionClient,
+  ledgerEntryId: string,
+  dueAt?: Date,
+): Promise<BonusReleaseResult> {
+  await lockRows(
+    transaction,
+    Prisma.sql`SELECT id FROM ledger_entries WHERE id = ${ledgerEntryId} FOR UPDATE`,
+  );
+  const entry = await transaction.ledgerEntry.findUnique({ where: { id: ledgerEntryId } });
+  if (!entry) {
+    throw new Error(`Bonus release references a missing ledger entry: ${ledgerEntryId}`);
+  }
+  if (entry.status !== LedgerEntryStatus.PENDING) return "not_pending";
+  if (!entry.availableAt) {
+    throw new Error(`Pending bonus ${entry.id} has no release time`);
+  }
+  if (dueAt && entry.availableAt > dueAt) return "not_due";
+
+  const changed = await transaction.ledgerEntry.updateMany({
+    where: {
+      id: entry.id,
+      status: LedgerEntryStatus.PENDING,
+      ...(dueAt ? { availableAt: { lte: dueAt } } : {}),
+    },
+    data: { status: LedgerEntryStatus.AVAILABLE },
+  });
+  if (changed.count !== 1) return "not_pending";
+
+  const wallet = await ensureWallet(transaction, entry.beneficiaryId, WalletType.WITHDRAW);
+  await lockRows(
+    transaction,
+    Prisma.sql`SELECT id FROM wallets WHERE id = ${wallet.id} FOR UPDATE`,
+  );
+  await changeWalletBalance(transaction, wallet.id, WalletDirection.CREDIT, entry.amountPaise);
+  await writeWalletEntry(transaction, {
+    walletId: wallet.id,
+    direction: WalletDirection.CREDIT,
+    amountPaise: entry.amountPaise,
+    type: "REFERRAL_BONUS",
+    referenceType: "ledger_entry",
+    referenceId: entry.id,
+    idempotencyKey: `bonus-release:${entry.id}`,
+  });
+  return "released";
+}
+
+export async function releasePendingBonusesForOrder(
+  transaction: Prisma.TransactionClient,
+  orderId: string,
+) {
+  const entries = await transaction.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM ledger_entries
+    WHERE source_order_id = ${orderId} AND status = 'pending'
+    ORDER BY id FOR UPDATE
+  `;
+  let released = 0;
+  for (const { id } of entries) {
+    if ((await releasePendingBonusEntry(transaction, id)) === "released") {
+      released += 1;
+    }
+  }
+  return released;
+}
+
 export async function getWalletSummary(userId: string) {
   const [mainWallet, withdrawWallet] = await prisma.$transaction(async (transaction) =>
     Promise.all([
@@ -101,45 +176,77 @@ export async function getWalletSummary(userId: string) {
       ensureWallet(transaction, userId, WalletType.WITHDRAW),
     ]),
   );
-  const [recentEntries, topUps, pendingBonuses] = await Promise.all([
-    prisma.walletTransaction.findMany({
-      where: { wallet: { userId } },
-      orderBy: { createdAt: "desc" },
-      take: 30,
-      select: {
-        id: true,
-        direction: true,
-        amountPaise: true,
-        type: true,
-        createdAt: true,
-        wallet: { select: { type: true } },
-      },
-    }),
-    prisma.qrTopUp.findMany({
-      where: { userId },
-      orderBy: { createdAt: "desc" },
-      take: 20,
-      select: {
-        id: true,
-        amountPaise: true,
-        utr: true,
-        status: true,
-        reviewReason: true,
-        rejectionReason: true,
-        createdAt: true,
-      },
-    }),
-    prisma.ledgerEntry.aggregate({
-      where: { beneficiaryId: userId, status: "PENDING" },
-      _sum: { amountPaise: true },
-    }),
-  ]);
+  const [recentEntries, topUps, pendingBonuses, availableBonuses, bonusEntries] = await Promise.all(
+    [
+      prisma.walletTransaction.findMany({
+        where: { wallet: { userId } },
+        orderBy: { createdAt: "desc" },
+        take: 30,
+        select: {
+          id: true,
+          direction: true,
+          amountPaise: true,
+          type: true,
+          createdAt: true,
+          wallet: { select: { type: true } },
+        },
+      }),
+      prisma.qrTopUp.findMany({
+        where: { userId },
+        orderBy: { createdAt: "desc" },
+        take: 20,
+        select: {
+          id: true,
+          amountPaise: true,
+          utr: true,
+          status: true,
+          reviewReason: true,
+          rejectionReason: true,
+          createdAt: true,
+        },
+      }),
+      prisma.ledgerEntry.aggregate({
+        where: { beneficiaryId: userId, status: LedgerEntryStatus.PENDING },
+        _sum: { amountPaise: true },
+      }),
+      prisma.ledgerEntry.aggregate({
+        where: { beneficiaryId: userId, status: LedgerEntryStatus.AVAILABLE },
+        _sum: { amountPaise: true },
+      }),
+      prisma.ledgerEntry.findMany({
+        where: { beneficiaryId: userId, type: { in: [...REFERRAL_BONUS_TYPES] } },
+        orderBy: { createdAt: "desc" },
+        take: 100,
+        select: {
+          id: true,
+          type: true,
+          amountPaise: true,
+          status: true,
+          availableAt: true,
+          createdAt: true,
+          sourceOrder: {
+            select: { package: { select: { level: true, name: true } } },
+          },
+        },
+      }),
+    ],
+  );
   return {
     wallets: {
       main: { balancePaise: mainWallet.balancePaise },
       withdraw: { balancePaise: withdrawWallet.balancePaise },
     },
     pendingBonusPaise: pendingBonuses._sum.amountPaise ?? 0,
+    availableBonusPaise: availableBonuses._sum.amountPaise ?? 0,
+    bonusEntries: bonusEntries.map((entry) => ({
+      id: entry.id,
+      type: entry.type,
+      amountPaise: entry.amountPaise,
+      status: entry.status,
+      availableAt: entry.availableAt,
+      createdAt: entry.createdAt,
+      package: entry.sourceOrder.package,
+    })),
     recentEntries: recentEntries.map((entry) => ({
       id: entry.id,
       wallet: entry.wallet.type,
@@ -150,6 +257,55 @@ export async function getWalletSummary(userId: string) {
     })),
     topUps,
   };
+}
+
+export async function releaseDueBonuses(now = new Date(), batchSize = 100) {
+  const jobs = await prisma.job.findMany({
+    where: { type: "bonus.release", status: JobStatus.PENDING, runAt: { lte: now } },
+    orderBy: [{ runAt: "asc" }, { id: "asc" }],
+    take: batchSize,
+    select: { id: true },
+  });
+  let released = 0;
+
+  for (const { id } of jobs) {
+    const didRelease = await withTransaction(prisma, async (transaction) => {
+      await lockRows(transaction, Prisma.sql`SELECT id FROM jobs WHERE id = ${id} FOR UPDATE`);
+      const job = await transaction.job.findUnique({ where: { id } });
+      if (!job || job.status !== JobStatus.PENDING || job.runAt > now) return false;
+
+      const payload = job.payload;
+      const ledgerEntryId =
+        typeof payload === "object" &&
+        payload !== null &&
+        !Array.isArray(payload) &&
+        "ledgerEntryId" in payload
+          ? payload.ledgerEntryId
+          : null;
+      if (typeof ledgerEntryId !== "string") {
+        throw new Error(`Bonus release job ${job.id} has an invalid ledger entry reference`);
+      }
+
+      const releaseResult = await releasePendingBonusEntry(transaction, ledgerEntryId, now);
+      if (releaseResult === "not_due") return false;
+      if (releaseResult === "not_pending") {
+        await transaction.job.update({
+          where: { id: job.id },
+          data: { status: JobStatus.COMPLETED },
+        });
+        return false;
+      }
+
+      await transaction.job.update({
+        where: { id: job.id },
+        data: { status: JobStatus.COMPLETED },
+      });
+      return true;
+    });
+    if (didRelease) released += 1;
+  }
+
+  return released;
 }
 
 function companyQrDirectory() {
@@ -749,14 +905,24 @@ export async function activatePackage(
       idempotencyKey: `package-purchase:${order.id}`,
     });
     if (lockedRecipient.level > 0) {
-      await transaction.order.updateMany({
-        where: {
-          userId: lockedRecipient.id,
-          package: { level: lockedRecipient.level },
-          refundClosedAt: null,
-        },
-        data: { refundClosedAt: now },
-      });
+      const previousOrders = await transaction.$queryRaw<Array<{ id: string }>>`
+        SELECT o.id
+        FROM orders o
+        INNER JOIN packages p ON p.id = o.package_id
+        WHERE o.user_id = ${lockedRecipient.id}
+          AND p.level = ${lockedRecipient.level}
+          AND o.refund_closed_at IS NULL
+        ORDER BY o.id FOR UPDATE
+      `;
+      for (const previousOrder of previousOrders) {
+        const closed = await transaction.order.updateMany({
+          where: { id: previousOrder.id, refundClosedAt: null },
+          data: { refundClosedAt: now },
+        });
+        if (closed.count === 1) {
+          await releasePendingBonusesForOrder(transaction, previousOrder.id);
+        }
+      }
     }
     await transaction.user.update({
       where: { id: lockedRecipient.id },
@@ -765,7 +931,6 @@ export async function activatePackage(
 
     await awardActivationBonus(transaction, {
       recipientSponsorId: lockedRecipient.sponsorId,
-      activatedMemberId: lockedRecipient.id,
       orderId: order.id,
     });
     await transaction.job.create({

@@ -5,6 +5,16 @@ import { apiBase, fetchCsrf, fetchSession } from "./AccountPages";
 type WalletSummary = {
   wallets: { main: { balancePaise: number }; withdraw: { balancePaise: number } };
   pendingBonusPaise: number;
+  availableBonusPaise: number;
+  bonusEntries: {
+    id: string;
+    type: string;
+    amountPaise: number;
+    status: "PENDING" | "AVAILABLE" | "WASHED_OUT" | "CANCELLED";
+    availableAt: string | null;
+    createdAt: string;
+    package: { level: number; name: string };
+  }[];
   recentEntries: {
     id: string;
     wallet: "MAIN" | "WITHDRAW";
@@ -369,7 +379,11 @@ export function MemberWalletPage() {
               <article className="member-package-card">
                 <p className="eyebrow">Withdraw wallet</p>
                 <h2>{formatPaise(summary.wallets.withdraw.balancePaise)}</h2>
-                <p>Available bonuses. Pending bonuses: {formatPaise(summary.pendingBonusPaise)}.</p>
+                <p>
+                  Available bonuses: {formatPaise(summary.availableBonusPaise)}. Pending bonuses:{" "}
+                  {formatPaise(summary.pendingBonusPaise)}; pending funds cannot be spent or
+                  withdrawn.
+                </p>
               </article>
             </div>
 
@@ -549,6 +563,32 @@ export function MemberWalletPage() {
                   </li>
                 ))}
                 {summary.topUps.length === 0 ? <li>No top-up requests yet.</li> : null}
+              </ul>
+            </section>
+
+            <section className="wallet-section">
+              <h2>Referral bonus history</h2>
+              <ul className="wallet-ledger">
+                {summary.bonusEntries.map((entry) => (
+                  <li key={entry.id}>
+                    <span>
+                      {entry.package.name} · {entry.type} ·{" "}
+                      {new Date(entry.createdAt).toLocaleString("en-IN", {
+                        timeZone: "Asia/Kolkata",
+                      })}
+                      {entry.status === "PENDING" && entry.availableAt
+                        ? ` · available after ${new Date(entry.availableAt).toLocaleString(
+                            "en-IN",
+                            { timeZone: "Asia/Kolkata" },
+                          )}`
+                        : ""}
+                    </span>
+                    <strong>
+                      {entry.status.replace("_", " ")} · {formatPaise(entry.amountPaise)}
+                    </strong>
+                  </li>
+                ))}
+                {summary.bonusEntries.length === 0 ? <li>No referral bonuses yet.</li> : null}
               </ul>
             </section>
 

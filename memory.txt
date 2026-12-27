@@ -2237,3 +2237,134 @@
 ### Pending
 
 - None.
+
+## 2026-12-27 — Part 8 referral bonuses
+
+### Prompt provided
+
+> Implement referral bonuses inside package activation: use the activated member's
+> sponsor regardless of payer; award Starter on each activation and the level-specific
+> bonuses when that member moves up; check active status and sponsor-level eligibility
+> at activation; permanently wash out ineligible awards; release eligible bonuses to
+> Withdraw after 24 hours through an idempotent, secret-protected cron endpoint; show
+> pending, available, and history. Test the sponsor/activation-level matrix, inactive
+> sponsors, washout, payer/sponsor separation, 24-hour release, repeat activation/job
+> calls, pending-money restrictions, and unauthorized cron access using the test DB.
+> Stop dev servers; do not commit or push.
+
+### What was built/changed
+
+- Implemented fixed paise awards in the existing activation transaction. Award
+  beneficiaries are the activated member's sponsors, not the payers; eligibility is
+  evaluated from sponsor status and level at activation. Self-referrals qualify using
+  the activated member's resulting active level.
+- Added immutable-ledger pending/washed-out entries and unique scheduled release jobs
+  for eligible awards. Due jobs atomically mark the ledger entry available, credit the
+  existing Withdraw wallet, append one idempotent wallet transaction, and complete the
+  job.
+- Added `POST /jobs/release-bonuses`, protected with a constant-time bearer-secret
+  check, and documented the required `CRON_SECRET`.
+- Added member-visible available/pending totals and referral bonus history, including
+  washed-out entries. Updated wallet/cron documentation. No schema migration was
+  needed; existing wallet, ledger, and job tables were reused.
+
+### Files changed
+
+- `README.md`
+- `apps/api/.env.example`
+- `apps/api/src/routes/jobs.ts`
+- `apps/api/src/services/wallet-bonus.ts`
+- `apps/api/src/services/wallets.integration.spec.ts`
+- `apps/api/src/services/wallets.ts`
+- `apps/web/src/site-pages/WalletPages.tsx`
+- `memory.txt`
+
+### Tests carried out and results
+
+- MariaDB 12.3 isolated wallet/referral integration: PASS — 10 tests, including all
+  four activation levels across sponsor levels 0–4, award amounts/statuses, inactive
+  sponsor washout, no retroactive washout payment, self-referral, payer/sponsor
+  separation, pending-money restrictions, 24-hour boundary, duplicate activation,
+  repeat release requests, and unauthorized cron requests. The harness created and
+  dropped its disposable test database.
+- Full Jest suite: PASS — 62 passed, 26 opt-in tests skipped.
+- API/web TypeScript checks and full shared/API/web production build: PASS.
+- Changed-source ESLint, Prettier, and `git diff --check`: PASS.
+- Verified ports 3000 and 4000 have no listening dev servers. No commit or push.
+
+### Decisions
+
+- Starter eligibility requires an active sponsor; the higher-level bonuses additionally
+  require the specified sponsor level. Only the bonus corresponding to the package
+  activated in that transaction is considered beyond Starter.
+- Release work is limited to 100 due jobs per cron request; repeated requests safely
+  continue processing due work without double-crediting.
+- The unrelated worktree edit to `prompt.txt` was left untouched.
+
+### Pending
+
+- Set a random `CRON_SECRET` of at least 32 characters in each deployed API environment
+  before configuring the cron scheduler.
+
+## 2026-12-27 — Release bonuses when refund rights end
+
+### Prompt provided
+
+> Change Part 8 bonus release: release each package's pending bonuses to the sponsor's
+> Withdraw wallet at the earliest of confirmed first eBook/video access, 24 hours after
+> activation, or activation of the next package. Access and upgrade releases must share
+> the transaction that closes the refund right and use the retry helper; retain the
+> cron for the 24-hour trigger. Release once only; never release washed-out or cancelled
+> bonuses; cancelling a warning changes nothing; access releases only that activation's
+> bonuses. Test each trigger, warning cancellation, double click, access/cron race,
+> both bonuses for an upgrade, and washed-out entries. Update project instructions,
+> README, and memory; use the test database, stop dev servers, and do not commit/push.
+
+### What was built/changed
+
+- Confirmed first content access now closes that package order's refund right and
+  releases only its pending ledger entries in the same retryable transaction. A
+  cancelled warning still returns without recording access, closing the right, or
+  releasing a bonus.
+- Activating a member's next package now closes the preceding package order and
+  releases that order's pending bonuses in the activation transaction. The new
+  activation's awards remain independently pending.
+- Unified event and cron payouts through an order/entry-scoped, status-guarded credit
+  path. Pending entries are credited once; washed-out and cancelled entries are never
+  credited. Retained the 24-hour cron fallback.
+- Documented the release triggers and transaction rule in project instructions and
+  README.
+
+### Files changed
+
+- `.github/copilot-instructions.md`
+- `README.md`
+- `apps/api/src/services/library.ts`
+- `apps/api/src/services/wallets.integration.spec.ts`
+- `apps/api/src/services/wallets.ts`
+- `memory.txt`
+
+### Tests carried out and results
+
+- MariaDB 12.3 isolated wallet/bonus integration: PASS — 16 tests, including the
+  24-hour cron trigger, next-package closure, confirmed eBook and video access,
+  cancelled warning, concurrent confirmation, per-activation scoping, access/cron
+  race, both Starter and Intern awards for an upgrade, and washed-out/cancelled awards.
+- MariaDB 12.3 library access regression on `learn2trades_test`: PASS — 5 tests.
+- Full Jest suite: PASS — 62 passed, 32 opt-in tests skipped.
+- API typecheck and shared/API/web production build: PASS. Changed-source ESLint,
+  Prettier, and `git diff --check`: PASS.
+- Verified ports 3000 and 4000 have no listening dev servers. No commit or push.
+
+### Decisions
+
+- Direct access release occurs only when a confirmation closes an open refund right;
+  the 24-hour scheduled release remains the fallback if it expires first.
+- Upgrade release is keyed to the exact prior order whose refund right is closed, so
+  neither other activations nor the new activation's pending bonuses are included.
+- The tagged `.env` was not opened or modified.
+
+### Pending
+
+- Configure the required cron secret and scheduler for deployment as noted in the
+  previous Part 8 memory entry.

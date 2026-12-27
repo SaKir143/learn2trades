@@ -86,8 +86,10 @@ Members can view materials from each package activated for their account at
 `/dashboard/library`; access follows the activated member, not the payer. The member
 API lists the library at `GET /api/library` and requests access through
 `POST /api/library/:contentItemId/access`. During the activation's open 24-hour refund
-window, the UI asks for confirmation before access. Canceling does not record access.
-After confirmation, `content_access` is saved before issuing a five-minute signed link.
+window, the UI asks for confirmation before access. Canceling does not record access,
+close the refund right, or release bonuses. On the first confirmation, the access record,
+refund-right closure, and release of only that activation's pending bonuses occur in one
+transaction before issuing a five-minute signed link.
 Every download or playback request requires the same authenticated member and a current
 package entitlement. eBook downloads are watermarked with the member's User ID; video
 playback links are signed and expire after five minutes. Development and tests use the
@@ -130,14 +132,25 @@ package at full price, records payer and recipient, and queues GST invoice gener
 The 24-hour refund eligibility window is recorded and closed on the next activation;
 refund processing remains for Part 9. Razorpay checkout is not used.
 
-To apply the Part 6 migration and run the wallet/activation integration tests, first
-confirm `apps/api/.env` targets the local MariaDB 12.3 `learn2trades_test` database on
-port 3307, then run:
+Referral bonuses are awarded to the activated member's sponsor, regardless of who paid.
+Eligible bonuses release to the sponsor's Withdraw wallet on the earliest of confirmed
+first content access, 24 hours after activation via cron, or activation of the next
+package. Upgrade-triggered releases share the transaction that closes the previous
+package's refund right. Washed-out and cancelled awards are never released, and each
+activation is released independently.
+Configure a random `CRON_SECRET` of at least 32 characters in `apps/api/.env`, then
+schedule authenticated `POST /jobs/release-bonuses` requests with
+`Authorization: Bearer <CRON_SECRET>`.
+
+To run the wallet, activation, and referral bonus integration tests, first confirm
+`apps/api/.env` targets the local MariaDB 12.3 `learn2trades_test` database on port
+3307, then run:
 
 ```powershell
-npm run prisma:deploy -w @learn2trades/api
 npm run test:mariadb-wallets -w @learn2trades/api
 ```
+
+The test script creates and drops its own isolated MariaDB database.
 
 ### Local database
 

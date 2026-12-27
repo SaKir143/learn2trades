@@ -221,24 +221,18 @@ update this task build or changes in "memory.txt" file in the project folder
 ___________________________________________
 
 
-Part 8. Referral bonuses and wallet
-Read .github/copilot-instructions.md and memory.txt.
+Part 8: Referral bonuses. Read the project instructions and memory.txt. Work on main. Reuse the existing wallets and ledger.
 
-Build referral bonuses, called inside the payment transaction. Sponsor = owner of the signup link.
-- Use the shared transaction helper; the bonus service must not make external calls inside its retryable callback.
-- Starter bonus Rs. 250: on the referred member's Starter purchase AND on each later upgrade. Sponsor must be active.
-- Intern bonus Rs. 250: buyer buys Intern, sponsor level >= 2.
-- Explorer bonus Rs. 750: buyer buys Explorer, sponsor level >= 3.
-- Mastery bonus Rs. 2250: buyer buys Mastery, sponsor level = 4.
-- Eligibility is checked at payment capture. If not eligible, record washed_out: never paid later, not passed to anyone.
-- Eligible bonuses are pending for 24 hours, then a job makes them available.
-- Self-referred accounts earn like any other referral.
-- Wallet UI: available, pending, history. Withdrawal request only if amount >= Rs. 500 and <= available, safe against double submission; reserve the amount. Status stays "requested". Do NOT add payout cycle, charges, TDS or transfers.
-Test every buyer level against every sponsor level.
+- Call the bonus service inside the activation transaction. Sponsor = the ACTIVATED member's sponsor, whoever paid.
+- Starter bonus Rs. 250 on the member's Starter activation AND each later upgrade; sponsor must be active.
+- Intern Rs. 250 (sponsor level 2 or higher), Explorer Rs. 750 (level 3 or higher), Mastery Rs. 2250 (level 4), when the member moves to that level.
+- Check eligibility at activation. If not eligible, record washed_out: never paid later.
+- Self-referral earns as normal.
+- Eligible bonuses are pending for 24 hours, then released to the WITHDRAW wallet by an idempotent job run through a secret-protected cron endpoint.
+- Show pending, available and history to the member.
 
-TESTING (before you finish)
-Test every buyer level against every sponsor level, inactive sponsor, washed-out bonus staying unpaid after upgrade, self-referral, release after 24 hours, repeated webhooks, and withdrawals of 499, 500, above balance and two at once.
-Fix failures, rerun, report pass or fail, and record the results in memory.txt.
+TESTING
+Every member level against every sponsor level, inactive sponsor, washed-out stays unpaid after upgrade, payer is not sponsor, release before and after 24 hours, repeated activation and job calls, pending money cannot be spent or withdrawn, unauthorized cron call. Use the test database, fix failures, report pass or fail, stop dev servers. Do not commit or push.
 
 update this task build or changes in "memory.txt" file in the project folder
 
