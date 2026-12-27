@@ -1,0 +1,239 @@
+Learn 2 Trades: Copilot Agent prompts (updated 27 December 2026)
+
+Do NOT run DONE prompts again; they record what was agreed. Run one PENDING part at a time.
+
+Still open: matrix bonus rules; payout cycle, charges and TDS; real SMTP, storage and video providers; Terms & Conditions and privacy policy; real eBooks and videos.
+To confirm with client: matrix placement 24 hours after activation.
+
+======================================================================
+Part 0. Project rules  [DONE]
+======================================================================
+Read .github/copilot-instructions.md and memory.txt. Work on main.
+
+Keep .github/copilot-instructions.md current:
+- npm workspaces: apps/web (Next.js), apps/api (NestJS), packages/shared. TypeScript.
+- MariaDB 12.3 with Prisma (provider "mysql"). Keep innodb_snapshot_isolation ON and use the shared retry helper for money and placement work. No Redis or long-running workers; use the jobs table and cron endpoints.
+- Payments: manual company UPI QR. No Razorpay for now.
+- E-mail: Hostinger SMTP. Hosting: Hostinger Business web hosting.
+- Money in integer paise. Time in UTC, shown in IST. Server-side validation and permission checks. No secrets in Git.
+- Do not invent business rules. Matrix bonus amounts/triggers/depth/re-entry and payout cycle/charges are not to be built yet.
+
+TESTING
+Confirm the instructions match the current code and rules.
+Use the test database, fix failures, report pass or fail for each item, stop dev servers. Do not commit or push.
+
+update this task build or changes in "memory.txt" file in the project folder
+
+======================================================================
+Part 1. Project setup  [DONE]
+======================================================================
+Read .github/copilot-instructions.md and memory.txt. Work on main.
+
+npm workspaces (apps/web, apps/api, packages/shared), strict TypeScript, ESLint, Prettier, Jest, config validation, error format, safe logging, /api/health, reusable UI components, .env.example, README, and a passing GitHub build workflow (root npm ci, shared before web).
+
+TESTING
+Clean install, lint, typecheck, test, build and health check.
+Use the test database, fix failures, report pass or fail for each item, stop dev servers. Do not commit or push.
+
+update this task build or changes in "memory.txt" file in the project folder
+
+======================================================================
+Part 2. Database  [DONE]
+======================================================================
+Read .github/copilot-instructions.md and memory.txt. Work on main.
+
+Prisma schema, migrations and a rerunnable seed: users, admins, sessions, reset tokens, packages, orders, payments, invoices, refunds, content, content access, bonus rules, ledger, matrix nodes, KYC, withdrawals, consents, audit logs and jobs.
+- E-mail, mobile and PAN may repeat. User ID, referral code and matrix slots are unique. Ledger amounts are immutable.
+- Packages incl. GST: Starter 599, Intern 1199, Explorer 2499, Mastery 5999.
+- Seed one admin (login "corporate") and root member LT0000001 (Mastery, node 1 in four matrix tiers). Read initial passwords from environment variables and force a change.
+
+TESTING
+Fresh database: apply all migrations without manual steps, seed twice, verify data and constraints.
+Use the test database, fix failures, report pass or fail for each item, stop dev servers. Do not commit or push.
+
+update this task build or changes in "memory.txt" file in the project folder
+
+======================================================================
+Part 3. Referral links and registration  [DONE]
+======================================================================
+Read .github/copilot-instructions.md and memory.txt. Work on main.
+
+Registration only through <url>/<code> of an ACTIVE member; show the sponsor name.
+- Code: 7 lowercase letters/digits with at least one digit. User ID: LT + 7 random digits.
+- Full Name, Mobile (+91, 10 digits), E-mail (gmail, yahoo, hotmail, outlook), Password (min 8), Confirm Password, consent. All required.
+- New accounts are inactive. Repeated e-mail/mobile and self-referral are allowed. Rate limit.
+
+TESTING
+Valid, unknown and inactive codes, every field rule, double submit, collisions, rate limit.
+Use the test database, fix failures, report pass or fail for each item, stop dev servers. Do not commit or push.
+
+update this task build or changes in "memory.txt" file in the project folder
+
+======================================================================
+Part 4. Login and password recovery  [DONE]
+======================================================================
+Read .github/copilot-instructions.md and memory.txt. Work on main.
+
+One login page with eye button and Remember me (30 days), secure cookies, CSRF, forced password change, logout.
+- Forgot password sends a single-use 30-minute link per account on that e-mail.
+- Redirect members to /dashboard and admins to /admin; protect both.
+- Admin TOTP with ADMIN_TOTP_ENABLED (default true). False is for local development only and ignored in production.
+
+TESTING
+Login, redirect, refresh, logout, reset links, sessions, roles, CSRF, TOTP on/off and production.
+Use the test database, fix failures, report pass or fail for each item, stop dev servers. Do not commit or push.
+
+update this task build or changes in "memory.txt" file in the project folder
+
+======================================================================
+Part 5. Content management  [DONE]
+======================================================================
+Read .github/copilot-instructions.md and memory.txt. Work on main.
+
+Admin uploads eBooks and videos (type, signature and size checks) and assigns them to packages. Each package has its own materials: Starter 3 eBooks, Intern 6, Explorer videos + 3, Mastery videos + 6. No public file URLs. Only level + 1 is purchasable. Storage and video providers sit behind interfaces with local fakes.
+
+TESTING
+Upload limits, assignments, admin-only access, private files.
+Use the test database, fix failures, report pass or fail for each item, stop dev servers. Do not commit or push.
+
+update this task build or changes in "memory.txt" file in the project folder
+
+======================================================================
+Part 6. Wallets, QR top-up and activation  [DONE (replaces the Razorpay version)]
+======================================================================
+Read .github/copilot-instructions.md and memory.txt. Work on main.
+
+WALLETS (ledger based, never negative)
+- MAIN: approved top-ups and transfers from own Withdraw wallet. Only for buying packages for self or others. No withdrawal or member-to-member transfer.
+- WITHDRAW: released bonuses. Withdrawal request (min Rs. 500, request only) or one-way transfer to own Main wallet.
+ADD MONEY
+- Admin uploads the company UPI QR (max 2 MB) with payee name and UPI ID; password re-check and audit. All payments go to the company bank account.
+- Member pays, submits a unique 12-digit UTR and screenshot. Admin checks amount and UTR in the bank statement, then approves or rejects.
+ACTIVATION
+- Self, or any member by User ID, in level order at full price from the payer's Main wallet.
+- GST invoice in the ACTIVATED member's name; store the payer as a reference.
+- Bonuses go to the activated member's sponsor.
+
+TESTING
+Approvals, duplicate UTR, balance limits, concurrency, level skipping, invoice name, ledger reconciliation.
+Use the test database, fix failures, report pass or fail for each item, stop dev servers. Do not commit or push.
+
+update this task build or changes in "memory.txt" file in the project folder
+
+======================================================================
+Part 7. Library and video player  [DONE]
+======================================================================
+Read .github/copilot-instructions.md and memory.txt. Work on main.
+
+- The ACTIVATED member sees their package materials; the payer does not. Root LT0000001 sees all assigned materials, with no refund right.
+- Warn before the first download/play while refundable; record access before issuing a signed, expiring link.
+- eBooks are watermarked with the User ID.
+- Video player: only play/pause, seek bar and volume (mute only on iPhone). No download, speed, picture-in-picture or right-click menu. Moving watermark with configurable brand text and User ID. Recover expired links at the same position.
+
+TESTING
+Ownership, expiry, warning, controls, watermark, desktop and 390px.
+Use the test database, fix failures, report pass or fail for each item, stop dev servers. Do not commit or push.
+
+update this task build or changes in "memory.txt" file in the project folder
+
+======================================================================
+Part 8. Referral bonuses  [DONE]
+======================================================================
+Read .github/copilot-instructions.md and memory.txt. Work on main.
+
+- Starter Rs. 250 on the member's Starter activation and each later upgrade (sponsor active).
+- Intern Rs. 250 (sponsor level 2+), Explorer Rs. 750 (3+), Mastery Rs. 2250 (4).
+- Eligibility is checked at activation. Ineligible = washed_out, never paid later. Self-referral earns.
+- Pending bonuses go to the WITHDRAW wallet when the refund right ends, whichever is first: first confirmed download/video start, 24 hours, or activation of the next package. Release once only.
+- Secret-protected cron endpoint releases after 24 hours (CRON_SECRET).
+
+TESTING
+All level combinations, washed-out, each release trigger, races, repeated calls.
+Use the test database, fix failures, report pass or fail for each item, stop dev servers. Do not commit or push.
+
+update this task build or changes in "memory.txt" file in the project folder
+
+======================================================================
+Part 9. Refunds  [NEXT]
+======================================================================
+Read .github/copilot-instructions.md and memory.txt. Work on main.
+
+- Only the ACTIVATED member can request: within 24 hours of activation, latest package only, before any download or video start from that package. LT0000001 has no refund right.
+- Processed automatically. The price goes to the ACTIVATED member's Main wallet, even if someone else paid. Show that it is wallet credit, not cash.
+- One transaction: credit, return to previous level (Starter refund = inactive), remove access, cancel pending bonuses and jobs, GST credit note in the member's name, audit.
+- Top-ups are never refunded. Notify the payer; show refunds in admin. No gateway refunds or chargebacks.
+
+TESTING
+Every rejection reason, 24-hour boundary, paid-by-another, double request, race with content access and bonus release, rebuy, ledger reconciliation.
+Use the test database, fix failures, report pass or fail for each item, stop dev servers. Do not commit or push.
+
+update this task build or changes in "memory.txt" file in the project folder
+
+======================================================================
+Part 10. Matrix placement and tree view  [PENDING]
+======================================================================
+Read .github/copilot-instructions.md and memory.txt. Work on main.
+
+2-matrix placement and viewing only. NO matrix bonus calculation.
+- Place 24 hours after activation, in activation time order; skip refunded activations; later ones must not overtake.
+- Tier 1 Builder (Starter): breadth-first, left to right, under the sponsor's node; nearest upline if the sponsor has none.
+- Tiers 2-4 (Intern, Explorer, Mastery): company-wide queue; parent = floor(n/2), even left, odd right.
+- One placement per tier at a time; cron endpoint with retries. Lazy-loaded member and admin trees.
+
+TESTING
+Timing, order, spillover, concurrency, unauthorized cron, 10,000 members, no matrix bonus.
+Use the test database, fix failures, report pass or fail for each item, stop dev servers. Do not commit or push.
+
+update this task build or changes in "memory.txt" file in the project folder
+
+======================================================================
+Part 11. Member dashboard  [PENDING]
+======================================================================
+Read .github/copilot-instructions.md and memory.txt. Work on main.
+
+Responsive dashboard reusing existing pages: package and next upgrade, both wallets, Add money, activate another member, withdrawals, transfers, earnings, referral link (active only), direct team, library, matrix trees, refund when eligible, invoices and credit notes, profile, password, KYC (PAN and bank, encrypted and masked), support and grievances. No income or trading profit promises.
+
+TESTING
+Every screen with empty, loading and error states, mobile, no access to other members' data.
+Use the test database, fix failures, report pass or fail for each item, stop dev servers. Do not commit or push.
+
+update this task build or changes in "memory.txt" file in the project folder
+
+======================================================================
+Part 12. Admin panel  [PENDING]
+======================================================================
+Read .github/copilot-instructions.md and memory.txt. Work on main.
+
+Complete the existing admin area: member search, content, top-up review, payment settings, activations, refunds, bonus settings, ledger, withdrawal requests (read only), matrix explorer, linked accounts and self-referrals, grievances, reports with CSV export, audit log. No direct balance editing.
+
+TESTING
+Admin-only access, audit entries, report totals, CSV formula injection.
+Use the test database, fix failures, report pass or fail for each item, stop dev servers. Do not commit or push.
+
+update this task build or changes in "memory.txt" file in the project folder
+
+======================================================================
+Part 13. Security and testing  [PENDING]
+======================================================================
+Read .github/copilot-instructions.md and memory.txt. Work on main.
+
+Review authorization, injection, XSS, CSRF, rate limits, uploads, private files, cron secrets, personal data in logs, dependency audit, and legacy lint errors. Admin TOTP must be on in production. Fix findings by severity.
+
+TESTING
+All unit, integration and end-to-end tests: register, top-up, activate, upgrade, bonuses, refunds, placement, withdrawal; ledger reconciliation. Do not weaken tests.
+Use the test database, fix failures, report pass or fail for each item, stop dev servers. Do not commit or push.
+
+update this task build or changes in "memory.txt" file in the project folder
+
+======================================================================
+Part 14. Deployment on Hostinger  [PENDING]
+======================================================================
+Read .github/copilot-instructions.md and memory.txt. Work on main.
+
+Prepare web and API apps, HTTPS, environment variables, MariaDB 12.3 migrations (including triggers) and one-time seed, cron jobs, real SMTP, private storage and video provider, company QR upload, backups and restore, rollback, DEPLOYMENT.md. Change all seed passwords, keep admin TOTP on, use a new CRON_SECRET. Do not deploy without my approval.
+
+TESTING
+Staging checks: health, first request after idle, cron, e-mail, QR top-up, content delivery, iPhone, backup restore.
+Use the test database, fix failures, report pass or fail for each item, stop dev servers. Do not commit or push.
+
+update this task build or changes in "memory.txt" file in the project folder
