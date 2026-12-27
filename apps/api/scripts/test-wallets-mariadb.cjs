@@ -52,9 +52,9 @@ async function main() {
     const target = await mysql.createConnection(targetUrl.toString());
     const packageData = [
       ["walletpart6starter", 1, "Starter", 59900, 9900],
-      ["walletpart6intern", 2, "Intern", 119900, 19900],
-      ["walletpart6explorer", 3, "Explorer", 249900, 49900],
-      ["walletpart6mastery", 4, "Mastery", 599900, 99900],
+      ["walletpart6intern", 2, "Intern", 119900, 0],
+      ["walletpart6explorer", 3, "Explorer", 249900, 0],
+      ["walletpart6mastery", 4, "Mastery", 599900, 0],
     ];
     for (const [id, level, name, pricePaise, refundFeePaise] of packageData) {
       await target.execute(

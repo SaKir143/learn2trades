@@ -2773,3 +2773,606 @@
 ### Pending
 
 - None.
+
+## 2026-12-28 — Complete Part 10 matrix placement and tree views
+
+### Prompt provided
+
+> Implement Part 10 placement and member/admin tree views on `main`; mark Part 9
+> DONE with its current refund flow in `prompt.txt`. Add correctly gated and
+> ordered Tier 1-4 placements, retryable secret-protected cron, member/admin
+> lazy-loaded tree views, queue-hold visibility, and safe sample test data with
+> cleanup. Test refund timing/holds, order, spillover/upline fallback, concurrency,
+> repeated/unauthorized cron, 10,000 members, all tree tabs and access rules,
+> sample-data guards, and no matrix bonus. Use the test DB; report results, stop
+> dev servers, do not commit/push, and update this journal.
+
+### What was built/changed
+
+- Implemented serialized, retryable matrix placement in activation order. Enforced
+  the 24-hour minimum, pending/re-request holds, accepted-refund skipping, Tier 1
+  sponsor/upline BFS, and company-wide heap positions for Tiers 2-4. No matrix
+  bonus calculation was added.
+- Added protected placement cron and member/admin tree APIs; created the
+  server-protected `/admin/matrix-tree` page with four tiers, lazy loading,
+  search/highlighting, empty slots, counts/depth, expand/collapse, zoom/pan, and
+  admin queue-hold details.
+- Added guarded sample account creation and cleanup using production placement
+  logic and test timestamps. Updated `prompt.txt` to mark Part 9 and Part 10 DONE
+  and record the current refund flow; updated project docs.
+
+### Files changed
+
+- `memory.txt`, `prompt.txt`, `README.md`, `.github/copilot-instructions.md`
+- `apps/api/package.json`, `apps/api/prisma/schema.prisma`,
+  `apps/api/prisma/migrations/20261230000000_part10_matrix_indexes/migration.sql`
+- `apps/api/src/main.ts`, `apps/api/src/routes/jobs.ts`,
+  `apps/api/src/routes/matrix.ts`, `apps/api/src/services/matrix.ts`,
+  `apps/api/src/services/matrix.spec.ts`,
+  `apps/api/src/services/matrix.integration.spec.ts`,
+  `apps/api/src/services/matrix-test-data-guard.ts`
+- `apps/api/scripts/matrix-test-data.ts`,
+  `apps/api/scripts/test-matrix-mariadb.cjs`
+- `apps/web/next-env.d.ts`, `apps/web/app/admin/matrix-tree/page.tsx`,
+  `apps/web/app/admin/matrix-tree/ClientPage.tsx`, `apps/web/src/App.tsx`,
+  `apps/web/src/site-pages/AccountPages.tsx`,
+  `apps/web/src/site-pages/MatrixTreePages.tsx`, `apps/web/src/styles/index.css`
+
+### Tests carried out and results
+
+- Matrix MariaDB/unit suites: PASS — 3 tests, including 10,000-member placement,
+  refund holds/timing, queue ordering, authorization, repeated/concurrent cron,
+  and sample data create/cleanup.
+- Non-test database refusal for sample-data script: PASS.
+- Full Jest: PASS — 63 passed, 53 skipped by existing opt-in configuration.
+- Shared/API/web typechecks and full production build: PASS.
+- Changed-source ESLint, Prettier check, and `git diff --check`: PASS.
+- Root lint remains known to fail on 43 unused-variable errors in untouched
+  legacy `html/js/*` files.
+- Ports 3000/4000 clear; no dev servers left running. No commit or push.
+
+### Decisions
+
+- Reused the existing matrix node model and retryable transaction helper; added
+  only the activation-queue index.
+- Retained the generated Next route-type reference in `apps/web/next-env.d.ts`.
+
+### Pending
+
+- None.
+
+## 2026-12-28 — Provide Part 10 sample-data commands
+
+### Prompt provided
+
+> Give the PowerShell commands to create and later clean up the Part 10 sample
+> members on `learn2trades_test`. Do not run them. Update this memory file.
+
+### What was built/changed
+
+- Provided the repo-root commands to create the default 30 sample members and
+  later remove the marked sample accounts. Neither command was run.
+
+### Files changed
+
+- `memory.txt`
+
+### Tests carried out and results
+
+- No tests run; this was a command-only request and the commands were not run.
+
+### Decisions
+
+- Used the existing `matrix:test-data` npm script. It reads `apps/api/.env` and
+  validates that the connected database is test-only before creating or cleaning
+  sample data.
+
+### Pending
+
+- None.
+
+## 2026-12-28 — Expand and resize matrix tree view
+
+### Prompt provided
+
+> The matrix tree is clipped in a narrow, short container. Resize it to the
+> marked area, show the full tree already expanded without requiring Expand,
+> and allow unrestricted zoom in/out and panning to view User IDs.
+
+### What was built/changed
+
+- Expanded the matrix workspace to nearly the full viewport width and allocated
+  more of the available viewport height to the tree canvas, including mobile
+  layout adjustments.
+- Trees of up to 1,000 members now load all levels and start expanded. Larger
+  trees remain level-loaded on demand. Existing expand/collapse and pan controls
+  remain available.
+- Removed fixed 50%-200% zoom limits from buttons and Ctrl+wheel. Zoom changes
+  multiplicatively without a practical fixed range and protects against invalid
+  numeric overflow/underflow.
+
+### Files changed
+
+- `apps/web/src/site-pages/MatrixTreePages.tsx`
+- `apps/web/src/styles/index.css`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Web typecheck: PASS.
+- Production web build: PASS; `/admin/matrix-tree` remains server-rendered on
+  demand.
+- Changed-source ESLint, repository Prettier check, and `git diff --check`: PASS.
+- No development server was started by this task. Final inspection found existing
+  Next.js and API Node processes listening on ports 3000 and 4000; they were not
+  started or stopped by this task and were left untouched.
+
+### Decisions
+
+- Preserved level-on-demand loading for trees over 1,000 members per the Part 10
+  large-tree requirement. For smaller trees, fetch levels in batches of eight
+  and expand them immediately.
+- Zoom is unbounded within finite positive JavaScript transform values; prevent
+  only invalid numeric overflow/underflow.
+
+### Pending
+
+- None.
+
+## 2026-12-28 — Surface matrix API load errors
+
+### Prompt provided
+
+> The matrix tree page displays “Unable to load matrix data.”
+
+### What was built/changed
+
+- Fixed matrix API error parsing to read the API's standard nested `error.message`
+  response and include its `requestId` when available, rather than hiding it behind
+  the generic matrix-load message.
+- Confirmed the local admin matrix endpoint is mounted. An unauthenticated direct
+  request returned the expected 401, so it did not reproduce the authenticated
+  browser failure.
+
+### Files changed
+
+- `apps/web/src/site-pages/MatrixTreePages.tsx`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Web typecheck: PASS.
+- Production web build: PASS.
+- Changed-source ESLint, Prettier, and `git diff --check`: PASS.
+- The integrated browser had no signed-in session; the logged-in page's actual
+  API response could not be inspected.
+- After approval, restarted the existing local dev process tree. API health
+  returned 200; an unauthenticated admin-matrix request returned the expected
+  401. Both services are listening on ports 3000/4000.
+
+### Decisions
+
+- Surface the backend's explicit error rather than guessing at an authentication
+  or database cause without the authenticated request result.
+- Restarted only after user approval. The first page request raced API startup
+  and failed; the API subsequently became healthy.
+
+### Pending
+
+- Reload the matrix page in the signed-in browser; if it still fails, inspect
+  the now-visible API message and request ID to identify the authenticated
+  request's underlying error.
+
+## 2026-12-28 — Recover local development servers
+
+### Prompt provided
+
+> Check the terminal; I cannot start the server.
+
+### What was built/changed
+
+- No application code changes. The previous root `npm run dev` shell had been
+  stopped, leaving the API unavailable and an orphaned Next.js listener on port
+  3000 that accepted connections but timed out on requests.
+- Stopped the specific stale Next.js process tree, then started the API and web
+  workspaces separately.
+
+### Files changed
+
+- `memory.txt`
+
+### Tests carried out and results
+
+- API dev terminal: Prisma Client generated, Nest compilation found 0 errors,
+  and API started successfully.
+- `GET http://localhost:4000/api/health`: PASS — 200.
+- `GET http://localhost:3000/login`: PASS — 200.
+- Browser reports Service online; ports 3000 and 4000 are listening.
+
+### Decisions
+
+- Left both restarted dev servers running in their respective attached sessions.
+- Did not modify code or terminate any process outside the identified stale
+  Learn2Trades server processes.
+
+### Pending
+
+- None.
+
+## 2026-12-28 — Restore the interrupted local dev session
+
+### Prompt provided
+
+> Check the terminal; I cannot start the server.
+
+### What was built/changed
+
+- The root dev shell had been stopped, which also stopped the API. Its orphaned
+  Next.js child was still bound to port 3000 but timed out on page requests.
+- Replaced the stale Next.js process tree and started the web and API workspaces
+  in separate attached sessions. No application code changed.
+
+### Files changed
+
+- `memory.txt`
+
+### Tests carried out and results
+
+- API compiler: PASS — 0 TypeScript errors; Nest started.
+- `GET /api/health`: PASS — 200.
+- `GET /login`: PASS — 200.
+- Browser status: Service online. Both ports 3000 and 4000 are listening.
+
+### Decisions
+
+- Kept both workspace dev sessions running so the app remains available.
+- Unauthenticated protected API probes return the expected 401; no credentials
+  were used for diagnostics.
+
+### Pending
+
+- None.
+
+## 2026-12-28 — Fix matrix tree level serialization
+
+### Prompt provided
+
+> The matrix tree endpoint displays an internal server error with a request ID.
+
+### What was built/changed
+
+- Reproduced the 500 on the protected matrix level endpoint. MariaDB returns
+  `sequence_no` from the raw query as a JavaScript `bigint`; Express JSON
+  serialization rejects BigInt values.
+- Convert raw matrix-level `sequenceNo` values to numbers before returning the
+  response. Added a protected-route regression assertion for JSON-safe root
+  position and depth.
+
+### Files changed
+
+- `apps/api/src/services/matrix.ts`
+- `apps/api/src/services/matrix.integration.spec.ts`
+- `memory.txt`
+
+### Tests carried out and results
+
+- MariaDB matrix unit/integration suites: PASS — 3 tests, including the new level
+  endpoint serialization assertion.
+- API typecheck: PASS.
+- Changed-source ESLint, Prettier, and `git diff --check`: PASS.
+- Live test-database admin request: summary returned 200; every Tier 1 level
+  (depths 0-8) returned 200 with JSON node data.
+
+### Decisions
+
+- Convert to JavaScript `number`; matrix positions are bounded by the schema's
+  unsigned integer range, which is exactly representable.
+
+### Pending
+
+- None.
+
+## 2026-12-28 — Assess tree visualization reference
+
+### Prompt provided
+
+> Check `https://master.globalq.io/admin/full-tree-prototype`; first say whether
+> this tree design and zoom behavior is possible. Do not touch code.
+
+### What was built/changed
+
+- No application code changes. Checked the reference page; it describes drag to
+  pan and scroll to zoom. The fetched page showed its loading state and zero
+  nodes, so its populated visual layout could not be inspected.
+
+### Files changed
+
+- `memory.txt`
+
+### Tests carried out and results
+
+- No code tests run; no application code was changed.
+
+### Decisions
+
+- Confirmed the interaction is feasible with the current tree view and existing
+  pan/zoom structure; wait for an implementation request before changing code.
+
+### Pending
+
+- None.
+
+## 2026-12-28 — Explain full-page matrix tree layout
+
+### Prompt provided
+
+> Explain whether the matrix tree can use the full page like the reference and
+> make the member ID node containers smaller.
+
+### What was built/changed
+
+- No application code changes. Explained a full-viewport tree workspace with a
+  compact toolbar and smaller member cards while retaining readable User IDs and
+  position numbers.
+
+### Files changed
+
+- `memory.txt`
+
+### Tests carried out and results
+
+- No tests run; this was an explanation request.
+
+### Decisions
+
+- Recommended sizing the canvas to fill the area beneath a compact toolbar and
+  reducing node card width/padding rather than hiding member identifiers.
+
+### Pending
+
+- None.
+
+## 2026-12-28 — Make matrix tree full-screen
+
+### Prompt provided
+
+> Make the matrix tree fill the full page like the reference, remove the
+> unnecessary matrix container, and remove the horizontal lines marked in the
+> screenshot.
+
+### What was built/changed
+
+- Made the admin and member matrix routes dedicated full-viewport pages; hid
+  the site navbar, footer, and health badge on those routes. The tree canvas now
+  fills the remaining page beneath a compact heading and toolbar.
+- Removed the card frame and long horizontal branch connector lines. Kept the
+  vertical parent connectors, reduced member cards to 116px (108px on mobile),
+  and made normal wheel scrolling zoom the tree.
+- Fixed invalid nested `<li>` markup in expanded trees after the dev server
+  surfaced a hydration warning.
+
+### Files changed
+
+- `apps/web/src/App.tsx`
+- `apps/web/src/site-pages/MatrixTreePages.tsx`
+- `apps/web/src/styles/index.css`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Web typecheck: PASS.
+- Changed-source ESLint, Prettier, and `git diff --check`: PASS.
+- Next.js dev server hot-compiled the changes; web route returned 200. API health
+  returned 200.
+- Authenticated visual verification could not be completed: the browser page had
+  no signed-in session and the mocked API requests returned 401/403.
+- A production build was not run while the development server was active.
+
+### Decisions
+
+- Apply the full-screen layout to both admin and member tree routes.
+- Keep node User IDs and position labels visible; remove only horizontal
+  connectors, not the vertical parent-to-child stems.
+
+### Pending
+
+- None.
+
+## 2026-12-28 — Add white matrix placement connectors
+
+### Prompt provided
+
+> Match the second screenshot: draw white lines that connect each parent
+> placement card to its child placement cards.
+
+### What was built/changed
+
+- Added an SVG connector overlay that measures rendered parent and child card
+  positions and draws straight white diagonal lines between their edges.
+- Connector geometry updates when the tree expands, collapses, loads more nodes,
+  or resizes; panning and zooming carry the lines with the tree.
+- Removed the old thin vertical-only connector stems.
+
+### Files changed
+
+- `apps/web/src/site-pages/MatrixTreePages.tsx`
+- `apps/web/src/styles/index.css`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Web TypeScript check: PASS.
+- ESLint on the changed component: PASS.
+- Prettier check and `git diff --check`: PASS.
+- Next.js dev server compiled the update.
+- Could not visually verify populated connectors: the shared browser page has no
+  authenticated session and remains at “Loading matrix tree…”.
+
+### Decisions
+
+- Draw one straight white line from each parent card's bottom center to each
+  placed child's top center, matching the reference; empty slots have no line.
+
+### Pending
+
+- None.
+
+## 2026-12-28 — Explain LT8057489 matrix queue hold
+
+### Prompt provided
+
+> LT8057489 is active and has downloaded an eBook but is held from the matrix
+> tree. Check why and explain; do not change code without approval.
+
+### What was built/changed
+
+- No application code changed. Read the queue-hold calculation, content-access
+  handling, placement processor, and integration test.
+- Explained that content access closes the refund right, but the explicit Part
+  10 rule still enforces a 24-hour minimum placement age. Placement then runs
+  through the cron endpoint.
+
+### Files changed
+
+- `memory.txt`
+
+### Tests carried out and results
+
+- No tests run; read-only investigation.
+
+### Decisions
+
+- Do not change the 24-hour minimum without user approval because the existing
+  Part 10 requirement says placement must never occur before 24 hours.
+
+### Pending
+
+- Exact persisted activation/access/refund timestamps were not available from
+  the screenshot alone; the shown resume time is consistent with the 24-hour
+  minimum if activation occurred at 2:21 am on 28 Dec 2026.
+
+## 2026-12-28 — Replace refund and matrix placement rules
+
+### Prompt provided
+
+> Make only Starter refundable; release higher-tier bonuses immediately; place
+> tiers 2-4 at activation and Tier 1 as soon as the Starter refund right ends,
+> with sponsor-first placement and no queue blocking. Update screens,
+> instructions, README, prompt.txt, and tests, including Raja-before-Kumar.
+
+### What was built/changed
+
+- Enforced Starter-only refund requests, acceptance/decline rules, Rs. 99 fee
+  snapshot, and zero refund fees for Intern, Explorer, and Mastery. Before the
+  configuration change, the test database had zero open non-Starter refund
+  requests and zero pending bonuses sourced by or qualified through levels 2-4.
+- Released eligible bonuses immediately for non-Starter activations, including
+  the Starter bonus on upgrades. Kept Starter bonus release tied to the end of
+  the refund right.
+- Changed Tier 1 placement to run on refund-right-ending transactions and retry
+  through cron; eligible sponsors place first, held members do not block
+  others, and refunded sponsors are bypassed to the nearest placed upline.
+  Tiers 2-4 place immediately on activation. Existing nodes remain unchanged.
+- Updated refund and placement UI messaging, rules documentation, package
+  configuration, and tests. Fixed the Raja-before-Kumar placement case and
+  removed unused local variables identified by lint.
+
+### Files changed
+
+- `.github/copilot-instructions.md`, `README.md`, `prompt.txt`, `memory.txt`
+- API: `apps/api/package.json`, `apps/api/prisma/schema.prisma`,
+  `apps/api/prisma/seed.ts`,
+  `apps/api/prisma/migrations/20261230000000_part10_matrix_indexes/`,
+  `apps/api/prisma/migrations/20261231000000_starter_only_refunds/`,
+  `apps/api/scripts/matrix-test-data.ts`,
+  `apps/api/scripts/test-matrix-mariadb.cjs`,
+  `apps/api/scripts/test-wallets-mariadb.cjs`, `apps/api/src/main.ts`,
+  `apps/api/src/routes/jobs.ts`, `apps/api/src/routes/library.integration.spec.ts`,
+  `apps/api/src/routes/matrix.ts`, `apps/api/src/services/library.ts`,
+  `apps/api/src/services/matrix-test-data-guard.ts`,
+  `apps/api/src/services/matrix.integration.spec.ts`,
+  `apps/api/src/services/matrix.spec.ts`, `apps/api/src/services/matrix.ts`,
+  `apps/api/src/services/refunds.ts`, `apps/api/src/services/wallet-bonus.ts`,
+  `apps/api/src/services/wallets.integration.spec.ts`,
+  `apps/api/src/services/wallets.ts`
+- Web: `apps/web/next-env.d.ts`, `apps/web/app/admin/`,
+  `apps/web/src/App.tsx`, `apps/web/src/site-pages/AccountPages.tsx`,
+  `apps/web/src/site-pages/ContentPages.tsx`,
+  `apps/web/src/site-pages/MatrixTreePages.tsx`,
+  `apps/web/src/site-pages/WalletPages.tsx`, `apps/web/src/styles/index.css`
+
+### Tests carried out and results
+
+- MariaDB wallet suite: PASS, 34 tests.
+- MariaDB matrix suite: PASS, 3 tests; generated and cleaned 30 sample
+  accounts.
+- MariaDB library suite: PASS, 5 tests.
+- MariaDB content checks: PASS, 4 tests; 2 tests skipped by the configured
+  suite.
+- Shared, API, web, and Prisma seed typechecks: PASS.
+- Changed-source ESLint, repository Prettier check, and `git diff --check`:
+  PASS.
+- Full repository lint: FAIL only on 43 existing unused-variable errors in
+  `html/js`; the three errors in changed matrix code were fixed.
+- Prisma generation initially encountered a Windows file lock while dev
+  servers were running; after stopping the API and web dev servers, generation
+  and all typechecks passed. Confirmed no project dev-server processes remain.
+
+### Decisions
+
+- Apply the user's replacement rules where they conflict with earlier Part 9
+  and Part 10 requirements. Do not change already placed nodes or add matrix
+  bonus logic.
+- Keep historical order refund snapshots unchanged; the migration changes the
+  configured fees for future activations.
+
+### Pending
+
+- No pending items for this task. The repository-wide lint remains blocked by
+  the unrelated legacy `html/js` unused-variable errors. No commit or push was
+  made.
+
+## 2026-12-28 — Run full tests, auth integration, and production build
+
+### Prompt provided
+
+> Explain the two skipped content tests and run them unless obsolete. Run full
+> Jest, auth integration tests, and the production build against the test setup.
+> Fix failures, report pass or fail, stop dev servers, and do not commit/push.
+
+### What was built/changed
+
+- The two skipped tests were not obsolete: they are the MariaDB-backed content
+  integration cases in `content.integration.spec.ts`, guarded by
+  `RUN_MARIADB_CONTENT=1`. One exercises invalid/oversized/non-admin uploads;
+  the other exercises package assignments and member purchase/material access.
+- Ran those tests with the explicit integration flag against the guarded local
+  `learn2trades_test` MariaDB 12.3 database. No code changes were needed.
+- Ran the complete Jest suite, MariaDB auth integration, auth migration against
+  a temporary empty database, and the production build.
+
+### Files changed
+
+- `memory.txt` only for this task.
+
+### Tests carried out and results
+
+- Content unit + MariaDB integration (`RUN_MARIADB_CONTENT=1`): PASS, 6/6;
+  the two previously skipped integration tests ran.
+- MariaDB authentication integration: PASS, 13/13.
+- Empty-database auth migration test: PASS; 27 tables created and
+  `admins.totp_last_counter` verified.
+- Full Jest: PASS, 14 suites passed and 7 gated suites skipped; 63 tests passed
+  and 53 gated tests skipped.
+- Production build (`npm run build`, shared + API + web): PASS.
+- `git diff --check`: PASS. Confirmed no project dev-server processes remain.
+
+### Decisions
+
+- Keep the integration suites opt-in in the full Jest run; their guards prevent
+  ordinary unit-test runs from silently mutating the test database. Run
+  requested content and auth integrations explicitly with their safe guards.
+
+### Pending
+
+- None. No commit or push was made.

@@ -18,16 +18,17 @@ before moving to the next.
 - For Part 6 wallet funding, admins manage the company UPI QR and payee details in
   payment settings; manually verify bank statements before crediting top-ups. Do not
   use Razorpay unless a later task explicitly requests it.
-- Members may activate any member by User ID. Part 9 refund fees are package
-  configuration, snapshotted on activation: Starter Rs. 99, Intern Rs. 199, Explorer
-  Rs. 499, and Mastery Rs. 999. Only the activated member may request a refund for
-  their latest package within 24 hours of activation and before any eBook download or
-  video start from that package. `LT0000001` has no refund right. A request remains
-  pending for an admin decision; the member stays active, but package downloads/playback,
-  upgrades, related bonus releases, and matrix placement are held. One open request is
-  allowed per member. Pending sponsor bonuses qualified by that package do not block a
-  request, but an AVAILABLE qualifying sponsor bonus does, including funds withdrawn,
-  reserved, or transferred. Washed-out and cancelled bonuses never block.
+- Members may activate any member by User ID. Only Starter is refundable, with a
+  Rs. 99 fee snapshotted on activation; Intern, Explorer, and Mastery have no refund
+  right and a zero configured fee. Only the activated member may request for their latest
+  Starter package within 24 hours and before any eBook download or video start from that
+  package. `LT0000001` has no refund right. A request remains pending for an admin
+  decision; the member stays active, but package downloads/playback, upgrades, related
+  bonus releases, and that Starter placement are held. Other eligible placements continue.
+  One open request is allowed per member. Pending sponsor bonuses qualified by that
+  package do not block a request, but an AVAILABLE qualifying sponsor bonus does,
+  including funds withdrawn, reserved, or transferred. Washed-out and cancelled bonuses
+  never block.
 - An admin may accept or decline with a required reason. Acceptance is one idempotent
   retryable transaction: credit package price minus the configured fee to the activated
   member's Withdraw wallet (not cash or the payer's wallet), return the member to the
@@ -60,13 +61,29 @@ before moving to the next.
   placement transactions. Its callback may be retried, so keep external calls such as
   payments and email outside the callback. Keep MariaDB 12.3's
   `innodb_snapshot_isolation` enabled.
-- Release pending bonuses once, when their package's refund right ends: on confirmed
-  first eBook/video access, 24 hours after activation via cron, or activation of the
-  next package, whichever happens first. Access and upgrade releases must share the
-  transaction that closes the refund right and must affect only that activation's
-  bonuses. Cancelling an access warning changes nothing; washed-out and cancelled
-  bonuses are never released. A pending package refund or its post-decline retry window
-  holds related bonuses until the refund right finally ends.
+- Release Starter activation bonuses once when the Starter refund right ends: on confirmed
+  first eBook/video access, 24 hours after activation via cron, or the next activation,
+  whichever happens first. Access and upgrade releases share the transaction that closes
+  the right and affect only that activation's bonuses. Eligible bonuses from Intern,
+  Explorer, and Mastery activations release immediately, including the Rs. 250 Starter
+  bonus on upgrades. Cancelling an access warning changes nothing; washed-out and
+  cancelled bonuses are never released. A pending Starter refund or its post-decline
+  retry window holds related bonuses until the right finally ends.
+- Part 10 matrix placement is placement/viewing only; never calculate matrix bonuses.
+  Keep four 2-matrix trees with LT0000001 at position 1 in every tier and one node per
+  member per tier. Tiers 2-4 place immediately on activation in activation order. Tier 1
+  places as soon as its Starter refund right ends (content access, upgrade, or 24 hours),
+  unless a refund is pending or another request is still allowed after decline. There is
+  no 24-hour minimum and a held member never blocks later eligible placements. If an
+  unplaced sponsor's Starter right has ended, place that sponsor first; if they can still
+  refund, the referral waits; if refunded, use the nearest placed upline. Existing nodes
+  never move. Trigger placement after the transaction that ends the right or activates a
+  package commits; keep secret-protected cron as retry. Tier 1 is breadth-first,
+  left-to-right under the sponsor's node. Tiers 2-4 use the company-wide heap queue:
+  parent=floor(n/2), even=left, odd=right. Serialize placement with database locks and
+  the shared retry helper. Admin sees which individual Starter activation is waiting;
+  tree endpoints scope member access to their own subtree and restrict company-wide
+  views to admins.
 - Write tests for business rules.
 - Do not invent business rules; ask for clarification.
 - Do not build matrix bonus amounts, triggers, depth limits, or re-entry.

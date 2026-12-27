@@ -65,6 +65,7 @@ integrationSuite("Part 6 wallets and activation on MariaDB 12.3", () => {
   let memberToken = "";
   let adminId = "";
   let adminPassword = "";
+  let rootId = "";
   let originalStorageDirectory: string | undefined;
   let originalCronSecret: string | undefined;
   let cronSecret = "";
@@ -259,6 +260,28 @@ integrationSuite("Part 6 wallets and activation on MariaDB 12.3", () => {
     originalCronSecret = process.env.CRON_SECRET;
     cronSecret = randomBytes(48).toString("hex");
     process.env.CRON_SECRET = cronSecret;
+
+    const root = await prisma.user.create({
+      data: {
+        userId: "LT0000001",
+        fullName: "Learn2Trades test root",
+        email: `wallet-root-${randomUUID()}@example.test`,
+        passwordHash: "wallet-integration-test",
+        referralCode: `${randomBytes(3).toString("hex")}9`.slice(0, 7),
+        level: 4,
+        status: UserStatus.ACTIVE,
+      },
+      select: { id: true },
+    });
+    rootId = root.id;
+    await prisma.matrixNode.createMany({
+      data: [1, 2, 3, 4].map((tier) => ({
+        id: `wallet-root-${tier}-${randomUUID().replaceAll("-", "").slice(0, 8)}`,
+        tier,
+        userId: root.id,
+        sequenceNo: 1,
+      })),
+    });
 
     adminPassword = "wallet-integration-passphrase";
     const passwordHash = await argon2.hash(adminPassword, {
@@ -832,7 +855,11 @@ integrationSuite("Part 6 wallets and activation on MariaDB 12.3", () => {
           const eligible = sponsorLevel >= 1 && sponsorLevel >= thresholds[entry.type]!;
           expect(entry.amountPaise).toBe(amounts[entry.type]);
           expect(entry.status).toBe(
-            eligible ? LedgerEntryStatus.PENDING : LedgerEntryStatus.WASHED_OUT,
+            eligible
+              ? targetLevel === 1
+                ? LedgerEntryStatus.PENDING
+                : LedgerEntryStatus.AVAILABLE
+              : LedgerEntryStatus.WASHED_OUT,
           );
         }
       }
@@ -867,8 +894,8 @@ integrationSuite("Part 6 wallets and activation on MariaDB 12.3", () => {
       }),
     ).toEqual(
       expect.arrayContaining([
-        { type: "STARTER", status: LedgerEntryStatus.PENDING },
-        { type: "INTERN", status: LedgerEntryStatus.PENDING },
+        { type: "STARTER", status: LedgerEntryStatus.AVAILABLE },
+        { type: "INTERN", status: LedgerEntryStatus.AVAILABLE },
       ]),
     );
     expect(
@@ -1089,6 +1116,16 @@ integrationSuite("Part 6 wallets and activation on MariaDB 12.3", () => {
     expect(await confirmA.json()).toMatchObject({ requiresConfirmation: false });
     expect(await confirmB.json()).toMatchObject({ requiresConfirmation: false });
     expect(
+      await prisma.matrixNode.findUnique({
+        where: { tier_userId: { tier: 1, userId: recipientA.id } },
+      }),
+    ).not.toBeNull();
+    expect(
+      await prisma.matrixNode.findUnique({
+        where: { tier_userId: { tier: 1, userId: recipientB.id } },
+      }),
+    ).toBeNull();
+    expect(
       (await prisma.order.findUniqueOrThrow({ where: { id: activationA.orderId } })).refundClosedAt,
     ).toBeInstanceOf(Date);
     expect(
@@ -1145,7 +1182,7 @@ integrationSuite("Part 6 wallets and activation on MariaDB 12.3", () => {
     ).toBe(1);
   });
 
-  it("closes the prior refund right on upgrade and releases both bonuses from the upgraded order on access", async () => {
+  it("closes the prior Starter right on upgrade and releases non-Starter bonuses immediately", async () => {
     const [starter, intern] = await Promise.all([
       prisma.package.findUniqueOrThrow({ where: { level: 1 } }),
       prisma.package.findUniqueOrThrow({ where: { level: 2 } }),
@@ -1177,8 +1214,8 @@ integrationSuite("Part 6 wallets and activation on MariaDB 12.3", () => {
       orderBy: { type: "asc" },
     });
     expect(upgradedBonuses.map(({ type, status }) => [type, status])).toEqual([
-      ["INTERN", LedgerEntryStatus.PENDING],
-      ["STARTER", LedgerEntryStatus.PENDING],
+      ["INTERN", LedgerEntryStatus.AVAILABLE],
+      ["STARTER", LedgerEntryStatus.AVAILABLE],
     ]);
     const ebookId = await createAssignedContent(ContentType.EBOOK, 2);
     const accessResponse = await requestLibraryConfirmation(recipient.id, ebookId, true);
@@ -1457,13 +1494,18 @@ integrationSuite("Part 6 wallets and activation on MariaDB 12.3", () => {
       });
     });
 
-    it("uses each configured package fee and credits accepted refunds to the activated member's Withdraw wallet", async () => {
+    it("allows only Starter refunds and releases non-Starter activation bonuses immediately", async () => {
       const packages = await prisma.package.findMany({ orderBy: { level: "asc" } });
-      const expectedFees = [9_900, 19_900, 49_900, 99_900];
+      const expectedFees = [9_900, 0, 0, 0];
       expect(packages.map(({ refundFeePaise }) => refundFeePaise)).toEqual(expectedFees);
 
       for (const [index, packageItem] of packages.entries()) {
-        const recipient = await createMember(`Refund fee recipient ${index + 1}`);
+        const sponsor = await createMember(`Refund fee sponsor ${index + 1}`);
+        await prisma.user.update({
+          where: { id: sponsor.id },
+          data: { level: 4, status: UserStatus.ACTIVE },
+        });
+        const recipient = await createMember(`Refund fee recipient ${index + 1}`, sponsor.id);
         const payer = await createMember(`Refund fee payer ${index + 1}`);
         const totalPrice = packages
           .slice(0, index + 1)
@@ -1475,119 +1517,89 @@ integrationSuite("Part 6 wallets and activation on MariaDB 12.3", () => {
         }
         if (!activation) throw new Error("Refund package activation was not created");
 
-        const requestKey = randomUUID();
-        const requestResponse = await requestRefund(recipient.id, activation.orderId, requestKey);
-        expect(requestResponse.status).toBe(202);
-        const request = (await requestResponse.json()) as {
-          refundId: string;
-          amountPaise: number;
-          feePaise: number;
-          status: string;
-        };
-        expect(request).toMatchObject({
-          amountPaise: packageItem.pricePaise - expectedFees[index],
-          feePaise: expectedFees[index],
-          status: "requested",
+        const order = await prisma.order.findUniqueOrThrow({ where: { id: activation.orderId } });
+        expect(order.refundFeePaise).toBe(expectedFees[index]);
+        const activationBonuses = await prisma.ledgerEntry.findMany({
+          where: { sourceOrderId: activation.orderId, beneficiaryId: sponsor.id },
         });
-        const requestReplayResponse = await requestRefund(
-          recipient.id,
-          activation.orderId,
-          requestKey,
+        expect(activationBonuses.find((bonus) => bonus.type === "STARTER")?.amountPaise).toBe(
+          25_000,
         );
-        expect(requestReplayResponse.status).toBe(200);
-        expect((await requestReplayResponse.json()).refundId).toBe(request.refundId);
-        expect((await requestRefund(recipient.id, activation.orderId, randomUUID())).status).toBe(
-          409,
-        );
-        const adminQueue = await fetch(`${baseUrl}/api/admin/refunds`, {
-          headers: authHeaders(adminToken),
-        });
-        expect(adminQueue.status).toBe(200);
-        expect(await adminQueue.json()).toEqual(
-          expect.arrayContaining([
-            expect.objectContaining({
-              id: request.refundId,
-              status: "requested",
-              feePaise: expectedFees[index],
-              declineCount: 0,
-            }),
-          ]),
-        );
-        expect(await prisma.user.findUniqueOrThrow({ where: { id: recipient.id } })).toMatchObject({
-          level: index + 1,
-          status: UserStatus.ACTIVE,
-        });
-
-        const acceptResponse = await decideRefund(request.refundId, "accept");
-        expect(acceptResponse.status).toBe(200);
-        const accepted = (await acceptResponse.json()) as {
-          status: string;
-          amountPaise: number;
-          feePaise: number;
-          creditNoteNo: string;
-        };
-        expect(accepted).toMatchObject({
-          status: "completed",
-          amountPaise: packageItem.pricePaise - expectedFees[index],
-          feePaise: expectedFees[index],
-          creditNoteNo: `CN-${activation.orderId}`,
-        });
-        expect(
-          await prisma.wallet.findUniqueOrThrow({
-            where: { userId_type: { userId: recipient.id, type: WalletType.WITHDRAW } },
-          }),
-        ).toMatchObject({ balancePaise: packageItem.pricePaise - expectedFees[index] });
-        expect(
-          await prisma.creditNote.findUniqueOrThrow({ where: { refundId: request.refundId } }),
-        ).toMatchObject({
-          amountPaise: packageItem.pricePaise - expectedFees[index],
-          feePaise: expectedFees[index],
-        });
-        expect(
-          (
-            await prisma.job.findUniqueOrThrow({
-              where: { uniqueKey: `invoice:generate:${activation.orderId}` },
-            })
-          ).status,
-        ).toBe(JobStatus.CANCELLED);
-
-        const replayResponse = await decideRefund(request.refundId, "accept");
-        expect(replayResponse.status).toBe(200);
-        expect((await replayResponse.json()).replayed).toBe(true);
-        expect(
-          await prisma.walletTransaction.count({
-            where: {
-              wallet: { userId: recipient.id, type: WalletType.WITHDRAW },
-              referenceType: "refund",
-              referenceId: request.refundId,
-              direction: WalletDirection.CREDIT,
-            },
-          }),
-        ).toBe(1);
         if (index === 0) {
           expect(
-            await prisma.user.findUniqueOrThrow({ where: { id: recipient.id } }),
-          ).toMatchObject({ level: 0, status: UserStatus.INACTIVE });
+            activationBonuses.every((bonus) => bonus.status === LedgerEntryStatus.PENDING),
+          ).toBe(true);
+          const requestKey = randomUUID();
+          const requestResponse = await requestRefund(recipient.id, activation.orderId, requestKey);
+          expect(requestResponse.status).toBe(202);
+          const request = (await requestResponse.json()) as {
+            refundId: string;
+            amountPaise: number;
+            feePaise: number;
+            status: string;
+          };
+          expect(request).toMatchObject({
+            amountPaise: 50_000,
+            feePaise: 9_900,
+            status: "requested",
+          });
+          const requestReplayResponse = await requestRefund(
+            recipient.id,
+            activation.orderId,
+            requestKey,
+          );
+          expect(requestReplayResponse.status).toBe(200);
+          expect((await requestReplayResponse.json()).refundId).toBe(request.refundId);
+
+          const acceptResponse = await decideRefund(request.refundId, "accept");
+          expect(acceptResponse.status).toBe(200);
+          expect((await acceptResponse.json()).amountPaise).toBe(50_000);
+          expect(
+            await prisma.wallet.findUniqueOrThrow({
+              where: { userId_type: { userId: recipient.id, type: WalletType.WITHDRAW } },
+            }),
+          ).toMatchObject({ balancePaise: 50_000 });
           await requestWithdrawal(recipient.id, 50_000, randomUUID());
           expect(await prisma.withdrawalRequest.count({ where: { userId: recipient.id } })).toBe(1);
+        } else {
+          expect(
+            activationBonuses.length > 0 &&
+              activationBonuses.every((bonus) => bonus.status === LedgerEntryStatus.AVAILABLE),
+          ).toBe(true);
+          expect(
+            await prisma.matrixNode.findUnique({
+              where: {
+                tier_userId: { tier: packageItem.level, userId: recipient.id },
+              },
+            }),
+          ).not.toBeNull();
+          expect((await requestRefund(recipient.id, activation.orderId)).status).toBe(409);
+          expect(await prisma.refund.count({ where: { orderId: activation.orderId } })).toBe(0);
+          const summary = await fetch(`${baseUrl}/api/refunds`, {
+            headers: memberAccessHeaders(recipient.id),
+          });
+          expect(await summary.json()).toMatchObject({ eligibleOrder: null });
+          const contentId = await createAssignedContent(ContentType.EBOOK, packageItem.level);
+          const access = await requestLibraryConfirmation(recipient.id, contentId, false);
+          expect(access.status).toBe(200);
+          expect(await access.json()).toMatchObject({ requiresConfirmation: false });
+          const legacyRequest = await prisma.refund.create({
+            data: {
+              id: randomUUID().replaceAll("-", "").slice(0, 30),
+              orderId: activation.orderId,
+              openUserId: recipient.id,
+              amountPaise: packageItem.pricePaise,
+              feePaise: 0,
+              status: "requested",
+              idempotencyKey: `legacy-nonstarter:${randomUUID()}`,
+            },
+            select: { id: true },
+          });
+          expect((await decideRefund(legacyRequest.id, "accept")).status).toBe(409);
+          expect((await decideRefund(legacyRequest.id, "decline", "Not refundable")).status).toBe(
+            409,
+          );
         }
-
-        const withdrawWallet = await prisma.wallet.findUniqueOrThrow({
-          where: { userId_type: { userId: recipient.id, type: WalletType.WITHDRAW } },
-        });
-        const transactions = await prisma.walletTransaction.findMany({
-          where: { walletId: withdrawWallet.id },
-          select: { direction: true, amountPaise: true },
-        });
-        const reconciled = transactions.reduce(
-          (balance, transaction) =>
-            balance +
-            (transaction.direction === WalletDirection.CREDIT
-              ? transaction.amountPaise
-              : -transaction.amountPaise),
-          0,
-        );
-        expect(withdrawWallet.balancePaise).toBe(reconciled);
       }
     });
 
@@ -2003,56 +2015,84 @@ integrationSuite("Part 6 wallets and activation on MariaDB 12.3", () => {
       }
     });
 
-    it("cancels a pending level bonus qualified by the refunded sponsor upgrade only", async () => {
-      const [starter, intern] = await Promise.all([
-        prisma.package.findUniqueOrThrow({ where: { level: 1 } }),
-        prisma.package.findUniqueOrThrow({ where: { level: 2 } }),
+    it("cancels only pending bonuses qualified by a refunded Starter activation", async () => {
+      const starter = await prisma.package.findUniqueOrThrow({ where: { level: 1 } });
+      const sponsor = await createMember("Refunded Starter bonus sponsor");
+      await prisma.user.update({ where: { id: sponsor.id }, data: { sponsorId: sponsor.id } });
+      const unrelatedSponsor = await createMember("Unrelated Starter bonus sponsor");
+      await prisma.user.update({
+        where: { id: unrelatedSponsor.id },
+        data: { sponsorId: unrelatedSponsor.id },
+      });
+      await Promise.all([
+        fundMainWallet(sponsor.id, starter.pricePaise),
+        fundMainWallet(unrelatedSponsor.id, starter.pricePaise),
       ]);
-      const sponsor = await createMember("Level refund bonus sponsor");
-      await fundMainWallet(sponsor.id, starter.pricePaise + intern.pricePaise);
       const sponsorStarter = await activatePackage(sponsor.id, sponsor.userId, randomUUID());
-      const sponsorIntern = await activatePackage(sponsor.id, sponsor.userId, randomUUID());
+      const unrelatedSponsorStarter = await activatePackage(
+        unrelatedSponsor.id,
+        unrelatedSponsor.userId,
+        randomUUID(),
+      );
 
-      const recipient = await createMember("Level refund bonus recipient", sponsor.id);
-      const payer = await createMember("Level refund bonus payer");
-      await fundMainWallet(payer.id, starter.pricePaise + intern.pricePaise);
-      await activatePackage(payer.id, recipient.userId, randomUUID());
-      const recipientIntern = await activatePackage(payer.id, recipient.userId, randomUUID());
-      const [starterBonus, internBonus] = await Promise.all([
+      const recipient = await createMember("Related Starter bonus recipient", sponsor.id);
+      const unrelatedRecipient = await createMember(
+        "Unrelated Starter bonus recipient",
+        unrelatedSponsor.id,
+      );
+      const [payer, unrelatedPayer] = await Promise.all([
+        createMember("Related Starter bonus payer"),
+        createMember("Unrelated Starter bonus payer"),
+      ]);
+      await Promise.all([
+        fundMainWallet(payer.id, starter.pricePaise),
+        fundMainWallet(unrelatedPayer.id, starter.pricePaise),
+      ]);
+      const [recipientActivation, unrelatedActivation] = await Promise.all([
+        activatePackage(payer.id, recipient.userId, randomUUID()),
+        activatePackage(unrelatedPayer.id, unrelatedRecipient.userId, randomUUID()),
+      ]);
+      const [relatedBonus, unrelatedBonus] = await Promise.all([
         prisma.ledgerEntry.findFirstOrThrow({
           where: {
-            sourceOrderId: recipientIntern.orderId,
+            sourceOrderId: recipientActivation.orderId,
             beneficiaryId: sponsor.id,
             type: "STARTER",
           },
         }),
         prisma.ledgerEntry.findFirstOrThrow({
           where: {
-            sourceOrderId: recipientIntern.orderId,
-            beneficiaryId: sponsor.id,
-            type: "INTERN",
+            sourceOrderId: unrelatedActivation.orderId,
+            beneficiaryId: unrelatedSponsor.id,
+            type: "STARTER",
           },
         }),
       ]);
-      expect(starterBonus.qualifiedByOrderId).toBe(sponsorStarter.orderId);
-      expect(internBonus.qualifiedByOrderId).toBe(sponsorIntern.orderId);
-      const internJob = await prisma.job.findUniqueOrThrow({
-        where: { uniqueKey: `bonus:release:${internBonus.id}` },
+      expect(relatedBonus.qualifiedByOrderId).toBe(sponsorStarter.orderId);
+      expect(unrelatedBonus.qualifiedByOrderId).toBe(unrelatedSponsorStarter.orderId);
+      const relatedJob = await prisma.job.findUniqueOrThrow({
+        where: { uniqueKey: `bonus:release:${relatedBonus.id}` },
+      });
+      const unrelatedJob = await prisma.job.findUniqueOrThrow({
+        where: { uniqueKey: `bonus:release:${unrelatedBonus.id}` },
       });
 
-      const requestResponse = await requestRefund(sponsor.id, sponsorIntern.orderId);
+      const requestResponse = await requestRefund(sponsor.id, sponsorStarter.orderId);
       expect(requestResponse.status).toBe(202);
       const { refundId } = (await requestResponse.json()) as { refundId: string };
       expect((await decideRefund(refundId, "accept")).status).toBe(200);
       expect(
-        (await prisma.ledgerEntry.findUniqueOrThrow({ where: { id: internBonus.id } })).status,
+        (await prisma.ledgerEntry.findUniqueOrThrow({ where: { id: relatedBonus.id } })).status,
       ).toBe(LedgerEntryStatus.CANCELLED);
-      expect((await prisma.job.findUniqueOrThrow({ where: { id: internJob.id } })).status).toBe(
+      expect((await prisma.job.findUniqueOrThrow({ where: { id: relatedJob.id } })).status).toBe(
         JobStatus.CANCELLED,
       );
       expect(
-        (await prisma.ledgerEntry.findUniqueOrThrow({ where: { id: starterBonus.id } })).status,
+        (await prisma.ledgerEntry.findUniqueOrThrow({ where: { id: unrelatedBonus.id } })).status,
       ).toBe(LedgerEntryStatus.PENDING);
+      expect((await prisma.job.findUniqueOrThrow({ where: { id: unrelatedJob.id } })).status).toBe(
+        JobStatus.PENDING,
+      );
     });
 
     it("cancels a concurrent sponsor award when its qualifying package refund is accepted", async () => {
@@ -2109,27 +2149,22 @@ integrationSuite("Part 6 wallets and activation on MariaDB 12.3", () => {
       expect((await requestLibraryConfirmation(recipient.id, ebookId, true)).status).toBe(200);
       expect((await requestRefund(recipient.id, activation.orderId)).status).toBe(409);
 
-      const root = await createMember("Root refund account", undefined, "LT0000001");
-      await prisma.user.update({
-        where: { id: root.id },
-        data: { level: 4, status: UserStatus.ACTIVE },
-      });
       const rootPayer = await createMember("Root package payer");
-      const mastery = await prisma.package.findUniqueOrThrow({ where: { level: 4 } });
+      const rootStarter = await prisma.package.findUniqueOrThrow({ where: { level: 1 } });
       const rootOrder = await prisma.order.create({
         data: {
-          userId: root.id,
+          userId: rootId,
           payerId: rootPayer.id,
-          packageId: mastery.id,
-          pricePaise: mastery.pricePaise,
-          refundFeePaise: mastery.refundFeePaise,
-          gstRate: mastery.gstRate,
+          packageId: rootStarter.id,
+          pricePaise: rootStarter.pricePaise,
+          refundFeePaise: rootStarter.refundFeePaise,
+          gstRate: rootStarter.gstRate,
           status: "paid",
           activatedAt: new Date(),
           refundEligibleUntil: new Date(Date.now() + 24 * 60 * 60 * 1000),
         },
       });
-      expect((await requestRefund(root.id, rootOrder.id)).status).toBe(403);
+      expect((await requestRefund(rootId, rootOrder.id)).status).toBe(403);
 
       const oldPackageRecipient = await createMember("Old package refund recipient");
       const upgradePayer = await createMember("Old package refund payer");

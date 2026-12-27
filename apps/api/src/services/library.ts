@@ -4,6 +4,7 @@ import { PDFDocument, StandardFonts, degrees, rgb } from "pdf-lib";
 import { prisma } from "../lib/prisma.js";
 import { withTransaction } from "../lib/transaction.js";
 import { getContentAdapters } from "./content.js";
+import { processMatrixPlacements } from "./matrix.js";
 import { releasePendingBonusesForOrder } from "./wallets.js";
 
 const SIGNED_LINK_TTL_SECONDS = 5 * 60;
@@ -84,12 +85,14 @@ function readSignedToken(token: string): LinkClaims {
 
 function hasActiveRefundWindow(
   order: {
+    packageLevel: number;
     refundEligibleUntil: Date | null;
     refundClosedAt: Date | null;
   },
   now: Date,
 ) {
   return (
+    order.packageLevel === 1 &&
     order.refundEligibleUntil !== null &&
     order.refundEligibleUntil > now &&
     order.refundClosedAt === null
@@ -224,6 +227,7 @@ export async function listMemberLibrary(userId: string) {
           packageName: order.package.name,
           activatedAt: order.activatedAt,
           refundWarning:
+            order.package.level === 1 &&
             accessedIds.size === 0 &&
             order.refundClosedAt === null &&
             order.refundEligibleUntil !== null &&
@@ -271,6 +275,7 @@ export async function requestLibraryAccess(
         contentItem,
         memberUserId: member.userId,
         orderId: null,
+        shouldProcessMatrix: false,
       };
     }
 
@@ -304,6 +309,7 @@ export async function requestLibraryAccess(
           activatedAt: true,
           refundEligibleUntil: true,
           refundClosedAt: true,
+          package: { select: { level: true } },
         },
       }),
       transaction.contentItem.findUnique({
@@ -333,7 +339,15 @@ export async function requestLibraryAccess(
       throw new LibraryError(409, "Package access is paused while its refund request is pending");
     }
     const now = new Date();
-    const refundRightIsOpen = hasActiveRefundWindow(order, now);
+    const refundRightIsOpen = hasActiveRefundWindow(
+      { ...order, packageLevel: order.package.level },
+      now,
+    );
+    let shouldProcessMatrix =
+      order.package.level === 1 &&
+      (order.refundClosedAt !== null ||
+        order.refundEligibleUntil === null ||
+        order.refundEligibleUntil <= now);
     if (!anyOrderAccess && !confirm && refundRightIsOpen) {
       return { requiresConfirmation: true as const };
     }
@@ -353,6 +367,7 @@ export async function requestLibraryAccess(
       });
       if (closed.count === 1) {
         await releasePendingBonusesForOrder(transaction, orderId);
+        shouldProcessMatrix = true;
       }
     }
     return {
@@ -360,13 +375,16 @@ export async function requestLibraryAccess(
       contentItem,
       memberUserId: member.userId,
       orderId,
+      shouldProcessMatrix,
     };
   });
+
+  if (access.shouldProcessMatrix) await processMatrixPlacements();
 
   if (access.requiresConfirmation) {
     return {
       requiresConfirmation: true,
-      warning: "Downloading or playing this material ends your 24-hour refund right.",
+      warning: "Accessing this Starter package ends its refund right.",
     };
   }
 

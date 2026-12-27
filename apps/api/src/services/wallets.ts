@@ -15,6 +15,7 @@ import {
 import { prisma } from "../lib/prisma.js";
 import { withTransaction } from "../lib/transaction.js";
 import { awardActivationBonus, REFERRAL_BONUS_TYPES } from "./wallet-bonus.js";
+import { processMatrixPlacements } from "./matrix.js";
 
 const MAX_PAISA = 4_294_967_295;
 const MIN_WITHDRAWAL_PAISE = 50_000;
@@ -131,6 +132,7 @@ async function releasePendingBonusEntry(
   transaction: Prisma.TransactionClient,
   ledgerEntryId: string,
   dueAt?: Date,
+  releaseImmediately = false,
 ): Promise<BonusReleaseResult> {
   const candidate = await transaction.ledgerEntry.findUnique({
     where: { id: ledgerEntryId },
@@ -181,13 +183,14 @@ async function releasePendingBonusEntry(
   ]);
   const releaseTime = dueAt ?? new Date();
   if (
-    openRefund ||
-    relatedOrders.some(
-      (order) =>
-        order.refundClosedAt === null &&
-        order.refundHoldUntil !== null &&
-        order.refundHoldUntil > releaseTime,
-    )
+    !releaseImmediately &&
+    (openRefund ||
+      relatedOrders.some(
+        (order) =>
+          order.refundClosedAt === null &&
+          order.refundHoldUntil !== null &&
+          order.refundHoldUntil > releaseTime,
+      ))
   ) {
     return "held";
   }
@@ -223,6 +226,7 @@ async function releasePendingBonusEntry(
 export async function releasePendingBonusesForOrder(
   transaction: Prisma.TransactionClient,
   orderId: string,
+  options: { releaseImmediately?: boolean } = {},
 ) {
   const entries = await transaction.$queryRaw<Array<{ id: string }>>`
     SELECT id FROM ledger_entries
@@ -231,7 +235,12 @@ export async function releasePendingBonusesForOrder(
   `;
   let released = 0;
   for (const { id } of entries) {
-    const result = await releasePendingBonusEntry(transaction, id);
+    const result = await releasePendingBonusEntry(
+      transaction,
+      id,
+      undefined,
+      options.releaseImmediately ?? false,
+    );
     if (result === "released") {
       released += 1;
       await transaction.job.updateMany({
@@ -454,6 +463,7 @@ export async function releaseDueBonuses(now = new Date(), batchSize = 100) {
     if (didRelease) released += 1;
   }
 
+  await processMatrixPlacements();
   return released;
 }
 
@@ -973,7 +983,7 @@ export async function activatePackage(
   idempotencyToken: string,
 ) {
   const activationKey = `activation:${payerId}:${idempotencyToken}`;
-  return withTransaction(prisma, async (transaction) => {
+  const activation = await withTransaction(prisma, async (transaction) => {
     const recipient = await transaction.user.findUnique({
       where: { userId: recipientUserId },
       select: { id: true, userId: true, level: true, sponsorId: true },
@@ -1034,7 +1044,10 @@ export async function activatePackage(
 
     const orderId = randomUUID().replaceAll("-", "").slice(0, 30);
     const now = new Date();
-    const refundEligibleUntil = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+    const starterRefund = nextPackage.level === 1;
+    const refundEligibleUntil = starterRefund
+      ? new Date(now.getTime() + 24 * 60 * 60 * 1000)
+      : null;
     await changeWalletBalance(
       transaction,
       mainWallet.id,
@@ -1048,12 +1061,13 @@ export async function activatePackage(
         payerId,
         packageId: nextPackage.id,
         pricePaise: nextPackage.pricePaise,
-        refundFeePaise: nextPackage.refundFeePaise,
+        refundFeePaise: starterRefund ? nextPackage.refundFeePaise : 0,
         gstRate: nextPackage.gstRate,
         status: "paid",
         activationKey,
         activatedAt: now,
         refundEligibleUntil,
+        refundClosedAt: starterRefund ? null : now,
         createdAt: now,
       },
     });
@@ -1096,6 +1110,9 @@ export async function activatePackage(
       recipientSponsorId: lockedRecipient.sponsorId,
       orderId: order.id,
     });
+    if (!starterRefund) {
+      await releasePendingBonusesForOrder(transaction, order.id, { releaseImmediately: true });
+    }
     await transaction.job.create({
       data: {
         type: "invoice.generate",
@@ -1116,4 +1133,6 @@ export async function activatePackage(
       replayed: false,
     };
   });
+  await processMatrixPlacements();
+  return activation;
 }

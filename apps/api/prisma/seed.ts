@@ -6,9 +6,9 @@ const prisma = new PrismaClient();
 
 const packages = [
   { level: 1, name: "Starter", pricePaise: 59_900, refundFeePaise: 9_900 },
-  { level: 2, name: "Intern", pricePaise: 119_900, refundFeePaise: 19_900 },
-  { level: 3, name: "Explorer", pricePaise: 249_900, refundFeePaise: 49_900 },
-  { level: 4, name: "Mastery", pricePaise: 599_900, refundFeePaise: 99_900 },
+  { level: 2, name: "Intern", pricePaise: 119_900, refundFeePaise: 0 },
+  { level: 3, name: "Explorer", pricePaise: 249_900, refundFeePaise: 0 },
+  { level: 4, name: "Mastery", pricePaise: 599_900, refundFeePaise: 0 },
 ] as const;
 
 const bonusRules = [

@@ -178,6 +178,7 @@ model Order {
   qualifiedLedgerEntries LedgerEntry[]   @relation("BonusQualificationOrder")
 
   @@index([userId, status])
+  @@index([status, activatedAt, id])
   @@index([packageId])
   @@index([payerId, createdAt])
   @@map("orders")

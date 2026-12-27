@@ -156,6 +156,9 @@ function PlaceholderPage({ requiredRole }: { requiredRole: "member" | "admin" })
             <Link className="button button--secondary" to="/dashboard/library">
               Open library
             </Link>
+            <Link className="button button--secondary" to="/dashboard/matrix-tree">
+              View matrix trees
+            </Link>
           </>
         ) : (
           <>
@@ -170,6 +173,12 @@ function PlaceholderPage({ requiredRole }: { requiredRole: "member" | "admin" })
             </Link>
             <Link className="button button--secondary" to="/admin/refunds">
               Review package refunds
+            </Link>
+            <Link className="button button--secondary" to="/admin/matrix-tree">
+              View matrix trees
+            </Link>
+            <Link className="button button--secondary" to="/admin/matrix-tree">
+              View matrix trees
             </Link>
           </>
         )}

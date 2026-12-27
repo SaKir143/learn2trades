@@ -17,6 +17,8 @@
     "test:mariadb-registration": "node scripts/test-registration-mariadb.cjs",
     "test:mariadb-auth": "node scripts/test-auth-mariadb.cjs",
     "test:mariadb-wallets": "node scripts/test-wallets-mariadb.cjs",
+    "test:mariadb-matrix": "node scripts/test-matrix-mariadb.cjs",
+    "matrix:test-data": "tsx scripts/matrix-test-data.ts",
     "test:mariadb-content": "node -r dotenv/config ../../node_modules/jest/bin/jest.js --config ../../jest.config.cjs --runInBand --runTestsByPath src/services/content.spec.ts src/routes/content.integration.spec.ts",
     "test:mariadb-library": "node scripts/test-library-mariadb.mjs",
     "test:auth-migration-empty": "node scripts/test-auth-migration-empty.cjs"

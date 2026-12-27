@@ -1,8 +1,16 @@
-import { BrowserRouter, Route, Routes, useParams, useSearchParams } from "react-router-dom";
+import {
+  BrowserRouter,
+  Route,
+  Routes,
+  useLocation,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 import { Footer } from "./components/Footer";
 import { ApiHealth } from "./components/ApiHealth";
 import { Navbar } from "./components/Navbar";
 import { LandingPage } from "./site-pages/Landing";
+import { MatrixTreePage } from "./site-pages/MatrixTreePages";
 import {
   AdminContentManagementPage,
   MemberLibraryPage,
@@ -34,9 +42,14 @@ function SignupRoute() {
 }
 
 function AppLayout() {
+  const { pathname } = useLocation();
+  const isMatrixTreePage = ["/admin/matrix-tree", "/dashboard/matrix-tree"].includes(
+    pathname.replace(/\/+$/, ""),
+  );
+
   return (
     <>
-      <Navbar />
+      {!isMatrixTreePage ? <Navbar /> : null}
       <Routes>
         <Route path="/" element={<LandingPage />} />
         <Route path="/login" element={<LoginPage />} />
@@ -45,16 +58,18 @@ function AppLayout() {
         <Route path="/dashboard/packages" element={<MemberPackagesPage />} />
         <Route path="/dashboard/library" element={<MemberLibraryPage />} />
         <Route path="/dashboard/wallet" element={<MemberWalletPage />} />
+        <Route path="/dashboard/matrix-tree" element={<MatrixTreePage adminOnly={false} />} />
         <Route path="/admin" element={<AdminPlaceholderPage />} />
         <Route path="/admin/content" element={<AdminContentManagementPage />} />
         <Route path="/admin/payment-settings" element={<AdminPaymentSettingsPage />} />
         <Route path="/admin/wallets" element={<AdminQrTopUpsPage />} />
         <Route path="/admin/refunds" element={<AdminRefundsPage />} />
+        <Route path="/admin/matrix-tree" element={<MatrixTreePage adminOnly />} />
         <Route path="/:code" element={<ReferralRoute />} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
-      <Footer />
-      <ApiHealth />
+      {!isMatrixTreePage ? <Footer /> : null}
+      {!isMatrixTreePage ? <ApiHealth /> : null}
     </>
   );
 }

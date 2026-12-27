@@ -58,7 +58,8 @@ export async function awardActivationBonus(
   }
 
   const now = new Date();
-  const availableAt = new Date(now.getTime() + BONUS_RELEASE_DELAY_MS);
+  const refundable = order.package.level === 1;
+  const availableAt = refundable ? new Date(now.getTime() + BONUS_RELEASE_DELAY_MS) : now;
   for (const bonus of bonuses) {
     const eligible =
       sponsor.status.toLowerCase() === UserStatus.ACTIVE.toLowerCase() &&
@@ -90,7 +91,7 @@ export async function awardActivationBonus(
       },
     });
 
-    if (eligible) {
+    if (eligible && refundable) {
       await transaction.job.create({
         data: {
           type: "bonus.release",

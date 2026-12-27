@@ -3,6 +3,7 @@ import { JobStatus, LedgerEntryStatus, Prisma, UserStatus } from "@prisma/client
 import { prisma } from "../lib/prisma.js";
 import { withTransaction } from "../lib/transaction.js";
 import { sendEmail } from "./email.js";
+import { processMatrixPlacements } from "./matrix.js";
 import { creditWithdrawWalletForRefund, releasePendingBonusesForOrder } from "./wallets.js";
 
 const ROOT_MEMBER_USER_ID = "LT0000001";
@@ -165,6 +166,7 @@ export async function getMemberRefundSummary(userId: string, now = new Date()) {
   ]);
   const eligibleOrder =
     latestOrder &&
+    latestOrder.package.level === 1 &&
     latestOrder.package.level === member.level &&
     latestOrder.activatedAt &&
     latestOrder.refundEligibleUntil &&
@@ -292,9 +294,13 @@ export async function requestPackageRefund(
         feePaise: true,
         status: true,
         createdAt: true,
+        order: { select: { package: { select: { level: true } } } },
       },
     });
     if (existing) {
+      if (existing.order.package.level !== 1) {
+        throw new RefundError(409, "Only Starter activations are refundable");
+      }
       if (existing.orderId !== orderId || (existing.openUserId && existing.openUserId !== userId)) {
         throw new RefundError(409, "Idempotency key was already used for another refund request");
       }
@@ -338,6 +344,9 @@ export async function requestPackageRefund(
     });
     if (!member || !order || order.userId !== userId) {
       throw new RefundError(404, "This package refund is not available");
+    }
+    if (order.package.level !== 1) {
+      throw new RefundError(409, "Only Starter activations are refundable");
     }
     if (member.userId === ROOT_MEMBER_USER_ID) {
       throw new RefundError(403, "The root account does not have a refund right");
@@ -600,6 +609,9 @@ export async function acceptPackageRefund(refundId: string, adminId: string) {
       },
     });
     if (!refund) throw new RefundError(404, "Refund request not found");
+    if (refund.order.package.level !== 1) {
+      throw new RefundError(409, "Only Starter activations are refundable");
+    }
     if (refund.status === "completed") {
       const job = await transaction.job.findUnique({
         where: { uniqueKey: refundNotificationKey(refund.id) },
@@ -731,6 +743,7 @@ export async function acceptPackageRefund(refundId: string, adminId: string) {
       replayed: false,
     };
   });
+  await processMatrixPlacements();
   const payerNotificationStatus = await finishDecisionNotification(
     outcome.notificationJobId,
     outcome.replayed,
@@ -773,11 +786,15 @@ export async function declinePackageRefund(refundId: string, adminId: string, re
             userId: true,
             refundEligibleUntil: true,
             status: true,
+            package: { select: { level: true } },
           },
         },
       },
     });
     if (!refund) throw new RefundError(404, "Refund request not found");
+    if (refund.order.package.level !== 1) {
+      throw new RefundError(409, "Only Starter activations are refundable");
+    }
     if (refund.status === "declined") {
       if (refund.declineReason !== trimmedReason) {
         throw new RefundError(409, "This refund request was already declined with another reason");

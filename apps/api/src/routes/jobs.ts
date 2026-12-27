@@ -7,6 +7,7 @@ import { sendApiError } from "../middleware/error.js";
 import { requireAuth } from "../middleware/auth.js";
 import { releaseDueBonuses } from "../services/wallets.js";
 import { processDueRefundNotifications } from "../services/refunds.js";
+import { processMatrixPlacements } from "../services/matrix.js";
 
 export const jobsRouter = Router();
 
@@ -48,6 +49,18 @@ jobsRouter.post("/process-refund-notifications", async (request, response, next)
   }
   try {
     response.json({ sent: await processDueRefundNotifications() });
+  } catch (error) {
+    next(error);
+  }
+});
+
+jobsRouter.post("/place-matrix", async (request, response, next) => {
+  if (!hasCronSecret(request)) {
+    sendApiError(response, 401, "Cron authorization required");
+    return;
+  }
+  try {
+    response.json(await processMatrixPlacements());
   } catch (error) {
     next(error);
   }

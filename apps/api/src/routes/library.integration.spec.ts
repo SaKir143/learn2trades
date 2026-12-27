@@ -91,7 +91,8 @@ integrationSuite("Part 7 member library on MariaDB 12.3", () => {
         gstRate: packageItem.gstRate,
         status: "paid",
         activatedAt: new Date(),
-        refundEligibleUntil: new Date(Date.now() + 24 * 60 * 60 * 1000),
+        refundEligibleUntil: packageLevel === 1 ? new Date(Date.now() + 24 * 60 * 60 * 1000) : null,
+        refundClosedAt: packageLevel === 1 ? null : new Date(),
       },
       select: { id: true },
     });
@@ -248,6 +249,9 @@ integrationSuite("Part 7 member library on MariaDB 12.3", () => {
     await prisma.order.deleteMany({
       where: { id: { in: [ebookOrderId, videoOrderId, strangerOrderId, refundedOrderId] } },
     });
+    await prisma.matrixNode.deleteMany({
+      where: { userId: { in: [recipientId, payerId, strangerId] } },
+    });
     for (const [key, assetId] of [
       [ebookStorageKey, null],
       [strangerStorageKey, null],
@@ -335,14 +339,28 @@ integrationSuite("Part 7 member library on MariaDB 12.3", () => {
     });
     expect(response.status).toBe(200);
     const library = (await response.json()) as {
-      materials: Array<{ id: string; packageName: string; refundWarning: boolean }>;
+      materials: Array<{
+        id: string;
+        packageName: string;
+        packageLevel: number;
+        refundWarning: boolean;
+      }>;
     };
     expect(library.materials.map(({ id }) => id)).toEqual(
       expect.arrayContaining([ebookId, videoId]),
     );
     expect(library.materials.map(({ id }) => id)).not.toContain(rootMasteryContentId);
     expect(library.materials.every(({ packageName }) => packageName.length > 0)).toBe(true);
-    expect(library.materials.every(({ refundWarning }) => refundWarning)).toBe(true);
+    expect(
+      library.materials
+        .filter(({ packageLevel }) => packageLevel === 1)
+        .every(({ refundWarning }) => refundWarning),
+    ).toBe(true);
+    expect(
+      library.materials
+        .filter(({ packageLevel }) => packageLevel !== 1)
+        .every(({ refundWarning }) => !refundWarning),
+    ).toBe(true);
     expect(library.materials.map(({ id }) => id)).not.toContain(strangerContentId);
 
     const payerLibrary = await fetch(`${baseUrl}/api/library`, {
@@ -467,16 +485,16 @@ integrationSuite("Part 7 member library on MariaDB 12.3", () => {
     expect(expiredResponse.status).toBe(410);
   });
 
-  it("warns before video playback and returns signed, expiring playback", async () => {
+  it("allows non-Starter video playback without a refund warning", async () => {
     const warn = await fetch(`${baseUrl}/api/library/${videoId}/access`, {
       method: "POST",
       headers: memberHeaders(recipientToken, true),
       body: JSON.stringify({ confirm: false }),
     });
-    expect(await warn.json()).toMatchObject({ requiresConfirmation: true });
+    expect(await warn.json()).toMatchObject({ requiresConfirmation: false });
     expect(
       await prisma.contentAccess.count({ where: { userId: recipientId, contentItemId: videoId } }),
-    ).toBe(0);
+    ).toBe(1);
 
     const confirm = await fetch(`${baseUrl}/api/library/${videoId}/access`, {
       method: "POST",

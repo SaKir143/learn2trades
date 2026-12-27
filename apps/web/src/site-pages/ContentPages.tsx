@@ -358,8 +358,8 @@ export function MemberLibraryPage() {
         onClose={() => setPendingMaterial(null)}
       >
         <p>
-          Downloading or playing this material ends the 24-hour refund right for its package.
-          Continue only if you want to access it now.
+          Accessing this Starter material ends its refund right. Continue only if you want to access
+          it now.
         </p>
         <div className="assignment-controls">
           <button

@@ -504,7 +504,7 @@ export function MemberWalletPage() {
 
             <section className="wallet-section">
               <h2>Package refunds</h2>
-              {refundSummary?.openRefund ? (
+              {refundSummary?.openRefund?.order.package.level === 1 ? (
                 <article className="member-package-card">
                   <p className="eyebrow">Admin review pending</p>
                   <h3>
@@ -513,8 +513,8 @@ export function MemberWalletPage() {
                   </h3>
                   <p>
                     Your account remains active. This package's downloads and playback and any
-                    upgrade are paused until the admin accepts or declines. Related bonuses and
-                    matrix placement are held while the request is pending.
+                    upgrade are paused until the admin accepts or declines. Bonuses are held, and
+                    only this Starter placement waits; other eligible placements continue.
                   </p>
                   <p>
                     If accepted, {formatPaise(refundSummary.openRefund.amountPaise)} will be
@@ -541,18 +541,17 @@ export function MemberWalletPage() {
                       "en-IN",
                       { timeZone: "Asia/Kolkata" },
                     )}
-                    , before any eBook download or video start from this package.
+                    , before any eBook download or video start from this Starter package.
                   </p>
                   <p>
                     Only you, as the activated member, may request. The admin may accept or decline
                     with a reason. While pending, your account stays active, but package access,
-                    upgrades, related bonuses, and matrix placement are held. Acceptance returns you
-                    to the previous level (Starter becomes inactive), removes access, cancels
-                    related pending bonuses and credits the net amount to Withdraw; the payer is
-                    notified. A released sponsor bonus qualified only through this package blocks
-                    the request, including funds already withdrawn, reserved, or transferred.
-                    Pending bonuses are held while your request is open and cancelled if accepted.
-                    Washed-out and cancelled bonuses do not block.
+                    upgrades, related bonuses, and this placement are held. Acceptance returns you
+                    to inactive status, removes access, cancels related pending bonuses and credits
+                    Rs. 500 to Withdraw; the payer is notified. A released sponsor bonus qualified
+                    only through this package blocks the request, including funds already withdrawn,
+                    reserved, or transferred. Pending bonuses are held while your request is open
+                    and cancelled if accepted. Washed-out and cancelled bonuses do not block.
                   </p>
                   {refundSummary.eligibleOrder.declineCount >= 3 ? (
                     <p>
@@ -581,7 +580,7 @@ export function MemberWalletPage() {
                   </button>
                 </article>
               ) : (
-                <p>No package is currently eligible for a refund.</p>
+                <p>No Starter package is currently eligible for a refund.</p>
               )}
               {showRefundConfirmation && refundSummary?.eligibleOrder ? (
                 <article
@@ -628,13 +627,16 @@ export function MemberWalletPage() {
                       {new Date(refund.createdAt).toLocaleString("en-IN", {
                         timeZone: "Asia/Kolkata",
                       })}
-                      {refund.creditNote
+                      {refund.creditNote && refund.order.package.level === 1
                         ? ` · Credit note ${refund.creditNote.creditNoteNo} · ${refund.creditNote.gstRate}% GST`
                         : ""}
                       {refund.declineReason ? ` · Reason: ${refund.declineReason}` : ""}
                     </span>
                     <strong>
-                      {formatPaise(refund.amountPaise)} · fee {formatPaise(refund.feePaise)}
+                      {formatPaise(refund.amountPaise)}
+                      {refund.order.package.level === 1
+                        ? ` · fee ${formatPaise(refund.feePaise)}`
+                        : ""}
                     </strong>
                   </li>
                 ))}
@@ -791,23 +793,21 @@ export function MemberWalletPage() {
                     {formatPaise(target.nextPackage.pricePaise)} including{" "}
                     {target.nextPackage.gstRate}% GST
                   </p>
-                  <p>
-                    The activated member may request a refund within 24 hours and before downloading
-                    or playing package content; an admin will accept or decline it with a reason.
-                    After a decline, the member may request again after two hours. If that wait
-                    passes the refund deadline, the request window extends by two hours after the
-                    wait. There can be at most three declines per activation; a fourth request can
-                    only be accepted. If accepted, {formatPaise(target.nextPackage.refundFeePaise)}{" "}
-                    is deducted and{" "}
-                    {formatPaise(target.nextPackage.pricePaise - target.nextPackage.refundFeePaise)}{" "}
-                    is credited to the activated member's Withdraw wallet, even when someone else
-                    paid. The member stays active during review; access, upgrades, related bonuses,
-                    and matrix placement are held. Acceptance returns the member to the previous
-                    level (Starter becomes inactive). A released sponsor bonus qualified only by
-                    this package blocks a request, including funds withdrawn, reserved, or
-                    transferred. Pending bonuses are held while review is pending and cancelled if
-                    accepted; washed-out and cancelled bonuses do not block.
-                  </p>
+                  {target.nextPackage.level === 1 ? (
+                    <p>
+                      Only the activated member may request a Starter refund within 24 hours and
+                      before accessing its content. The admin decides with a reason. After a
+                      decline, another request is available after two hours; the deadline extends
+                      when needed. There can be at most three declines. If accepted, Rs. 99 is
+                      deducted and Rs. 500 is credited to the activated member's Withdraw wallet. A
+                      released sponsor bonus qualified only through this package blocks the request.
+                    </p>
+                  ) : (
+                    <p>
+                      {target.nextPackage.name} is not refundable. Eligible bonuses from this
+                      activation, including the Rs. 250 Starter bonus, are released immediately.
+                    </p>
+                  )}
                   <button
                     className="button button--primary"
                     disabled={busy}
@@ -1359,7 +1359,8 @@ export function AdminRefundsPage() {
                     {refund.order.user.fullName} · {refund.order.user.userId}
                   </p>
                   <h2>
-                    {refund.order.package.name} · {formatPaise(refund.amountPaise)} net
+                    {refund.order.package.name} · {formatPaise(refund.amountPaise)}
+                    {refund.order.package.level === 1 ? " net" : ""}
                   </h2>
                 </div>
                 <span className="package-status">{refund.status}</span>
@@ -1370,14 +1371,16 @@ export function AdminRefundsPage() {
                   ? `${refund.order.payer.fullName} · ${refund.order.payer.userId}`
                   : "Unavailable"}
               </p>
-              <p>
-                Refund fee: {formatPaise(refund.feePaise)} · Declines for this activation:{" "}
-                {refund.declineCount} of 3
-              </p>
-              {refund.status === "requested" ? (
+              {refund.order.package.level === 1 ? (
                 <p>
-                  Pending request. Access and upgrades are paused; related bonuses and matrix
-                  placement are held.
+                  Refund fee: {formatPaise(refund.feePaise)} · Declines for this activation:{" "}
+                  {refund.declineCount} of 3
+                </p>
+              ) : null}
+              {refund.status === "requested" && refund.order.package.level === 1 ? (
+                <p>
+                  Pending request. Access and upgrades are paused; related bonuses are held, and
+                  this Starter placement waits while others continue.
                 </p>
               ) : null}
               {refund.declineReason ? <p>Decline reason: {refund.declineReason}</p> : null}
@@ -1389,7 +1392,7 @@ export function AdminRefundsPage() {
               {refund.creditNote?.invoiceNo ? (
                 <p>Original invoice: {refund.creditNote.invoiceNo}</p>
               ) : null}
-              {refund.creditNote ? (
+              {refund.creditNote && refund.order.package.level === 1 ? (
                 <p>
                   Credit note amount: {formatPaise(refund.creditNote.amountPaise)} net, fee recorded
                   separately.
@@ -1412,7 +1415,7 @@ export function AdminRefundsPage() {
                     })}`
                   : ""}
               </p>
-              {refund.status === "requested" ? (
+              {refund.status === "requested" && refund.order.package.level === 1 ? (
                 <div className="content-upload-form">
                   <button
                     className="button button--primary"
