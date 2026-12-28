@@ -7,13 +7,18 @@ import { requireAuth, requireAdmin, type AuthRequest } from "../middleware/auth.
 import { requireCsrf } from "../middleware/csrf.js";
 import { sendApiError } from "../middleware/error.js";
 import {
+  acceptWithdrawal,
   activatePackage,
+  adminActivatePackage,
   approveQrTopUp,
+  declineWithdrawal,
+  getAdminDashboard,
   getCurrentCompanyPaymentQr,
   findActivationTarget,
   getWalletSummary,
   listCompanyPaymentQrHistory,
   listAdminQrTopUps,
+  listAdminWithdrawals,
   MAX_COMPANY_QR_BYTES,
   MAX_TOPUP_SCREENSHOT_BYTES,
   readCompanyPaymentQrImage,
@@ -36,7 +41,7 @@ const receiveScreenshotFile = multer({
 
 const receiveCompanyQrFile = multer({
   dest: os.tmpdir(),
-  limits: { fileSize: MAX_COMPANY_QR_BYTES, files: 1, fields: 3, fieldSize: 2048 },
+  limits: { fileSize: MAX_COMPANY_QR_BYTES, files: 1, fields: 6, fieldSize: 2048 },
 }).single("qrImage");
 
 function isMember(request: AuthRequest, response: import("express").Response) {
@@ -152,7 +157,7 @@ memberWalletRouter.post(
       const input = z
         .object({
           amountPaise: z.coerce.number().int().min(1).max(4_294_967_295),
-          utr: z.string().regex(/^\d{12}$/, "UTR must contain exactly 12 digits"),
+          utr: z.string().regex(/^[A-Za-z0-9]{12,22}$/, "Payment reference must contain 12 to 22 letters or digits"),
         })
         .parse(request.body);
       if (!request.file) {
@@ -329,11 +334,14 @@ adminWalletRouter.post(
   async (request, response, next) => {
     try {
       const adminRequest = request as AuthRequest;
-      const { password, payeeName, upiId } = z
+      const { password, payeeName, upiId, bankName, bankAccountNumber, bankIfsc } = z
         .object({
           password: z.string().min(1).max(512),
           payeeName: z.string().trim().min(1).max(160),
           upiId: z.string().trim().min(1).max(255),
+        bankName: z.string().trim().max(160).optional().default(""),
+        bankAccountNumber: z.string().trim().max(18).optional().default(""),
+        bankIfsc: z.string().trim().max(11).optional().default(""),
         })
         .parse(request.body);
       if (!request.file) {
@@ -346,6 +354,9 @@ adminWalletRouter.post(
           password,
           payeeName,
           upiId,
+          bankName,
+          bankAccountNumber,
+          bankIfsc,
           image: request.file,
         }),
       );
@@ -422,6 +433,131 @@ adminWalletRouter.post(
         .object({ reason: z.string().trim().min(1).max(500) })
         .parse(request.body);
       response.json(await rejectQrTopUp(id, adminRequest.adminId!, reason));
+    } catch (error) {
+      if (error instanceof WalletError) {
+        sendApiError(response, error.status, error.message);
+        return;
+      }
+      next(error);
+    }
+  },
+);
+
+adminWalletRouter.get("/dashboard", requireAuth, requireAdmin, async (_request, response, next) => {
+  try {
+    response.json(await getAdminDashboard());
+  } catch (error) {
+    next(error);
+  }
+});
+
+adminWalletRouter.get(
+  "/activation-target/:userId",
+  requireAuth,
+  requireAdmin,
+  async (request, response, next) => {
+    try {
+      const userId = z.string().trim().min(1).max(9).parse(request.params.userId);
+      response.json(await findActivationTarget(userId));
+    } catch (error) {
+      if (error instanceof WalletError) {
+        sendApiError(response, error.status, error.message);
+        return;
+      }
+      next(error);
+    }
+  },
+);
+
+adminWalletRouter.post(
+  "/activations",
+  requireAuth,
+  requireAdmin,
+  requireCsrf,
+  async (request, response, next) => {
+    try {
+      const adminRequest = request as AuthRequest;
+      const input = z
+        .object({
+          recipientUserId: z.string().trim().min(1).max(9),
+          paymentReference: z.string().trim().regex(/^[A-Za-z0-9]{12,22}$/),
+          remarks: z.string().trim().min(1).max(500),
+          password: z.string().min(1).max(512),
+        })
+        .parse(request.body);
+      response.status(201).json(
+        await adminActivatePackage(
+          adminRequest.adminId!,
+          input.recipientUserId,
+          input.paymentReference,
+          input.remarks,
+          input.password,
+          getIdempotencyKey(request),
+        ),
+      );
+    } catch (error) {
+      if (error instanceof WalletError) {
+        sendApiError(response, error.status, error.message);
+        return;
+      }
+      next(error);
+    }
+  },
+);
+
+adminWalletRouter.get("/withdrawals", requireAuth, requireAdmin, async (_request, response, next) => {
+  try {
+    response.json(await listAdminWithdrawals());
+  } catch (error) {
+    next(error);
+  }
+});
+
+adminWalletRouter.post(
+  "/withdrawals/:id/accept",
+  requireAuth,
+  requireAdmin,
+  requireCsrf,
+  async (request, response, next) => {
+    try {
+      const adminRequest = request as AuthRequest;
+      const id = z.string().trim().min(1).max(30).parse(request.params.id);
+      const input = z
+        .object({
+          paymentMode: z.enum(["Bank", "UPI Number", "UPI ID"]),
+          adjustPaise: z.coerce.number().int().min(0).optional(),
+          remarks: z.string().trim().max(500).optional(),
+        })
+        .parse(request.body);
+      response.json(
+        await acceptWithdrawal(id, adminRequest.adminId!, {
+          ...input,
+          remarks: input.remarks,
+        }),
+      );
+    } catch (error) {
+      if (error instanceof WalletError) {
+        sendApiError(response, error.status, error.message);
+        return;
+      }
+      next(error);
+    }
+  },
+);
+
+adminWalletRouter.post(
+  "/withdrawals/:id/decline",
+  requireAuth,
+  requireAdmin,
+  requireCsrf,
+  async (request, response, next) => {
+    try {
+      const adminRequest = request as AuthRequest;
+      const id = z.string().trim().min(1).max(30).parse(request.params.id);
+      const { remarks } = z
+        .object({ remarks: z.string().trim().min(1).max(500) })
+        .parse(request.body);
+      response.json(await declineWithdrawal(id, adminRequest.adminId!, remarks));
     } catch (error) {
       if (error instanceof WalletError) {
         sendApiError(response, error.status, error.message);

@@ -42,6 +42,8 @@ const kycSchema = z.object({
   accountHolderName: z.string().trim().min(2).max(120),
   accountNumber: z.string().trim().regex(/^[0-9]{9,18}$/, "Enter a valid account number"),
   ifsc: z.string().trim().toUpperCase().regex(/^[A-Z]{4}0[A-Z0-9]{6}$/, "Enter a valid IFSC code"),
+  upiNumber: z.string().trim().regex(/^[0-9]{10,15}$/).optional().or(z.literal("")),
+  upiId: z.string().trim().max(255).optional().or(z.literal("")),
 });
 
 type ReferralBonusType = (typeof REFERRAL_BONUS_TYPES)[number];
@@ -241,12 +243,13 @@ memberRouter.get("/profile", requireAuth, async (request, response, next) => {
           package: { select: { level: true, name: true } },
           invoices: {
             orderBy: { issuedAt: "desc" },
-            select: { invoiceNo: true, amountPaise: true, issuedAt: true },
+            select: { id: true, invoiceNo: true, amountPaise: true, issuedAt: true },
           },
           creditNotes: {
             where: { recipientUserId: member.id },
             orderBy: { issuedAt: "desc" },
             select: {
+              id: true,
               creditNoteNo: true,
               invoiceNo: true,
               recipientName: true,

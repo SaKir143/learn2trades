@@ -162,8 +162,47 @@ function PlaceholderPage({ requiredRole }: { requiredRole: "member" | "admin" })
           </>
         ) : (
           <>
+            <Link className="button button--secondary" to="/admin/dashboard">
+              Dashboard
+            </Link>
+            <Link className="button button--secondary" to="/admin/activation">
+              Member activation
+            </Link>
+            <Link className="button button--secondary" to="/admin/withdrawals">
+              Withdraw history
+            </Link>
             <Link className="button button--secondary" to="/admin/content">
-              Manage content
+              Library Settings
+            </Link>
+            <Link className="button button--secondary" to="/admin/package-settings">
+              Package Settings
+            </Link>
+            <Link className="button button--secondary" to="/admin/members">
+              Member List
+            </Link>
+            <Link className="button button--secondary" to="/admin/member-income">
+              Member Income
+            </Link>
+            <Link className="button button--secondary" to="/admin/deposit-history">
+              Deposit History
+            </Link>
+            <Link className="button button--secondary" to="/admin/withdraw-history">
+              Withdraw History
+            </Link>
+            <Link className="button button--secondary" to="/admin/transfer-history">
+              Transfer History
+            </Link>
+            <Link className="button button--secondary" to="/admin/upgrade-history">
+              Upgrade History
+            </Link>
+            <Link className="button button--secondary" to="/admin/refund-history">
+              Refund History
+            </Link>
+            <Link className="button button--secondary" to="/admin/washout-history">
+              Washout History
+            </Link>
+            <Link className="button button--secondary" to="/admin/audit-log">
+              Audit Log
             </Link>
             <Link className="button button--secondary" to="/admin/payment-settings">
               Payment settings

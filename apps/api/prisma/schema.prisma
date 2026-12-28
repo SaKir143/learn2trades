@@ -60,6 +60,7 @@ model User {
   level               Int                  @default(0) @db.UnsignedTinyInt
   status              UserStatus           @default(INACTIVE)
   mustChangePassword  Boolean              @default(false) @map("must_change_password")
+  blockedAt           DateTime?            @map("blocked_at") @db.DateTime(3)
   createdAt           DateTime             @default(now()) @map("created_at") @db.DateTime(3)
   updatedAt           DateTime             @updatedAt @map("updated_at") @db.DateTime(3)
   sponsor             User?                @relation("UserSponsors", fields: [sponsorId], references: [id], onDelete: Restrict)
@@ -142,6 +143,7 @@ model Package {
   pricePaise     Int              @map("price_paise") @db.UnsignedInt
   refundFeePaise Int              @default(0) @map("refund_fee_paise") @db.UnsignedInt
   gstRate        Decimal          @map("gst_rate") @db.Decimal(5, 2)
+  hsnSacCode     String           @default("998361") @map("hsn_sac_code") @db.VarChar(20)
   createdAt      DateTime         @default(now()) @map("created_at") @db.DateTime(3)
   updatedAt      DateTime         @updatedAt @map("updated_at") @db.DateTime(3)
   orders         Order[]
@@ -333,6 +335,9 @@ model LedgerEntry {
   beneficiaryId      String            @map("beneficiary_id") @db.VarChar(30)
   type               String            @db.VarChar(40)
   amountPaise        Int               @map("amount_paise") @db.UnsignedInt
+  grossPaise         Int               @default(0) @map("gross_paise") @db.UnsignedInt
+  feePaise           Int               @default(0) @map("fee_paise") @db.UnsignedInt
+  netPaise           Int               @default(0) @map("net_paise") @db.UnsignedInt
   sourceOrderId      String            @map("source_order_id") @db.VarChar(30)
   qualifiedByOrderId String?           @map("qualified_by_order_id") @db.VarChar(30)
   ruleId             String?           @map("rule_id") @db.VarChar(30)
@@ -413,6 +418,9 @@ model CompanyPaymentQr {
   contentType      String   @map("content_type") @db.VarChar(32)
   payeeName        String   @map("payee_name") @db.VarChar(160)
   upiId            String   @map("upi_id") @db.VarChar(255)
+  bankName         String   @default("") @map("bank_name") @db.VarChar(160)
+  bankAccountNumber String  @default("") @map("bank_account_number") @db.VarChar(18)
+  bankIfsc         String   @default("") @map("bank_ifsc") @db.VarChar(11)
   changedByAdminId String   @map("changed_by_admin_id") @db.VarChar(30)
   createdAt        DateTime @default(now()) @map("created_at") @db.DateTime(3)
   changedByAdmin   Admin    @relation("CompanyPaymentQrAdmin", fields: [changedByAdminId], references: [id], onDelete: Restrict)
@@ -459,6 +467,22 @@ model WithdrawalRequest {
   id             String   @id @default(cuid()) @db.VarChar(30)
   userId         String   @map("user_id") @db.VarChar(30)
   amountPaise    Int      @map("amount_paise") @db.UnsignedInt
+  deductionPaise Int      @default(0) @map("deduction_paise") @db.UnsignedInt
+  adjustPaise    Int      @default(0) @map("adjust_paise") @db.UnsignedInt
+  netPaise       Int      @default(0) @map("net_paise") @db.UnsignedInt
+  adjustRemarks  String?  @map("adjust_remarks") @db.VarChar(500)
+  holderName     String?  @map("holder_name") @db.VarChar(160)
+  bankName       String?  @map("bank_name") @db.VarChar(160)
+  accountNumber  String?  @map("account_number") @db.VarChar(18)
+  ifsc           String?  @map("ifsc") @db.VarChar(11)
+  upiNumber      String?  @map("upi_number") @db.VarChar(16)
+  upiId          String?  @map("upi_id") @db.VarChar(255)
+  paymentMode    String?  @map("payment_mode") @db.VarChar(16)
+  screenshotKey  String?  @unique @map("screenshot_key") @db.VarChar(191)
+  acceptedAt     DateTime? @map("accepted_at") @db.DateTime(3)
+  declinedAt     DateTime? @map("declined_at") @db.DateTime(3)
+  remarks        String?  @map("remarks") @db.VarChar(500)
+  reviewedByAdminId String? @map("reviewed_by_admin_id") @db.VarChar(30)
   status         String   @default("requested") @db.VarChar(32)
   idempotencyKey String?  @unique @map("idempotency_key") @db.VarChar(191)
   createdAt      DateTime @default(now()) @map("created_at") @db.DateTime(3)

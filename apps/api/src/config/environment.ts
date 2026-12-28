@@ -27,6 +27,10 @@ const environmentSchema = z.object({
     (value) => (value === "" ? undefined : value),
     z.string().regex(/^[\da-fA-F]{64}$/).optional(),
   ),
+  BONUS_PLATFORM_FEE_PERCENT: z.coerce.number().int().min(0).max(100).default(10),
+  WITHDRAWAL_DEDUCTION_PERCENT: z.coerce.number().int().min(0).max(100).default(5),
+  WITHDRAWAL_MINIMUM_PAISE: z.coerce.number().int().min(1).default(50_000),
+  WITHDRAWAL_STEP_PAISE: z.coerce.number().int().min(1).default(50_000),
 });
 
 export function validateEnvironment(environment: NodeJS.ProcessEnv) {

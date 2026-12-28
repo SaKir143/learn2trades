@@ -31,6 +31,21 @@ const BONUS_TYPES_BY_LEVEL = new Map<
 ]);
 const BONUS_RELEASE_DELAY_MS = 24 * 60 * 60 * 1000;
 
+export function calculatePercentagePaise(grossPaise: number, percent: number) {
+  if (!Number.isSafeInteger(grossPaise) || grossPaise < 0) {
+    throw new Error("Gross paise must be a non-negative integer");
+  }
+  if (!Number.isInteger(percent) || percent < 0 || percent > 100) {
+    throw new Error("Percentage must be between 0 and 100");
+  }
+  return Math.floor((grossPaise * percent + 50) / 100);
+}
+
+export function bonusPlatformFeePercent() {
+  const value = Number(process.env.BONUS_PLATFORM_FEE_PERCENT ?? 10);
+  return Number.isInteger(value) && value >= 0 && value <= 100 ? value : 10;
+}
+
 export async function awardActivationBonus(
   transaction: Prisma.TransactionClient,
   input: {
@@ -84,6 +99,12 @@ export async function awardActivationBonus(
         beneficiaryId: sponsor.id,
         type: bonus.type,
         amountPaise: bonus.amountPaise,
+        grossPaise: eligible ? bonus.amountPaise : 0,
+        feePaise: eligible ? calculatePercentagePaise(bonus.amountPaise, bonusPlatformFeePercent()) : 0,
+        netPaise: eligible
+          ? bonus.amountPaise -
+            calculatePercentagePaise(bonus.amountPaise, bonusPlatformFeePercent())
+          : 0,
         sourceOrderId: input.orderId,
         qualifiedByOrderId,
         status: eligible ? "PENDING" : "WASHED_OUT",

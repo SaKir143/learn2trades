@@ -3,6 +3,7 @@ import { Pause, Play, Volume2, VolumeX } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { Dialog } from "../components/ui/Dialog";
 import { apiBase, fetchCsrf, fetchSession } from "./AccountPages";
+import { AdminAlert } from "./AdminAlert";
 
 const LIBRARY_VIDEO_WATERMARK = "Learn 2 Trades";
 
@@ -120,7 +121,7 @@ export function MemberPackagesPage() {
 
   return (
     <main className="account-page section-shell content-page">
-      <section className="account-card content-card">
+      <section className="account-card content-card member-packages-card">
         <p className="eyebrow">Your learning path</p>
         <h1>Packages</h1>
         <p>See every package, its full price, and the next package available to your account.</p>
@@ -798,16 +799,7 @@ export function AdminContentManagementPage() {
                 {busy ? "Uploading…" : "Upload content"}
               </button>
             </form>
-            {message ? (
-              <p className="content-message" role="status">
-                {message}
-              </p>
-            ) : null}
-            {error ? (
-              <p className="content-message content-message--error" role="alert">
-                {error}
-              </p>
-            ) : null}
+            <AdminAlert error={error} success={message} />
             <div className="admin-package-grid">
               {packages.map((item) => {
                 const assignedEbooks = item.materials.filter(

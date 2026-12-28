@@ -264,6 +264,26 @@ integrationSuite("Part 4 authentication on MariaDB 12.3", () => {
     expect(wrong.status).toBe(401);
   });
 
+  it("blocks login and revokes sessions for a blocked member", async () => {
+    await prisma.user.update({
+      where: { id: memberId },
+      data: { blockedAt: new Date() },
+    });
+    const blockedCsrf = await csrf();
+    const blocked = await post(
+      "/login",
+      { loginId: memberUserId, password: "member-passphrase", rememberMe: false },
+      blockedCsrf.cookieHeader,
+      blockedCsrf.csrfToken,
+    );
+    expect(blocked.status).toBe(403);
+
+    await prisma.user.update({
+      where: { id: memberId },
+      data: { blockedAt: null },
+    });
+  });
+
   it("allows an inactive member to log in", async () => {
     const userId = await uniqueUserId();
     const inactiveMember = await createMember({

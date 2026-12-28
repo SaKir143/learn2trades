@@ -3782,3 +3782,864 @@ and do not commit or push.
   displays integration skips unless its guarded suites are enabled; all
   guarded suites were run separately for this verification. No commit or push
   was made.
+
+## 2026-12-28 — Part 12A wallet rules and admin money operations
+
+### Prompt provided
+
+> Implement Part 12A: wallet rules and admin money operations. Replace earlier
+> conflicting rules. Apply the 10% platform fee to every bonus or income credited
+> to Withdraw, refund credits are fee-free, enforce minimum/multiples, and add
+> withdrawal details, admin accept/decline, dashboard, activation, deposit settings,
+> histories, tests, and complete verification. Do not commit or push.
+
+### What was built/changed
+
+- Added gross, fee, and net paise fields to ledger entries and a migration for
+  withdrawal processing details and company deposit bank fields.
+- Applied the 10% platform fee to eligible bonus credits and preserved gross/fee/net
+  reporting for pending entries. Washed-out and cancelled entries have no fee.
+- Added configured 5% withdrawal deduction, Rs. 500 minimum and step, and
+  server-side amount validation for transfer and withdrawal operations.
+- Added encrypted bank/UPI details from member KYC onto withdrawal requests,
+  reserved request amounts, admin accept/decline, adjustment, remarks and
+  full reserved-amount return on decline.
+- Added admin dashboard totals, withdrawal history, manual payment-received
+  activation with password re-check and unique reference, and deposit settings
+  bank/UPI/payee/QR fields.
+- Added admin routes/pages for dashboard, activation and withdrawals and expanded
+  member KYC with UPI number and UPI ID.
+
+### Files changed
+
+- `apps/api/prisma/schema.prisma`
+- `apps/api/prisma/migrations/20270101000000_part12a_wallet_rules/migration.sql`
+- `apps/api/.env.example`
+- `apps/api/src/config/environment.ts`
+- `apps/api/src/services/wallet-bonus.ts`
+- `apps/api/src/services/wallets.ts`
+- `apps/api/src/services/wallets.spec.ts`
+- `apps/api/src/services/wallets.integration.spec.ts`
+- `apps/api/src/services/kyc.ts`
+- `apps/api/src/routes/wallets.ts`
+- `apps/api/src/routes/member.ts`
+- `apps/web/src/App.tsx`
+- `apps/web/src/site-pages/AccountPages.tsx`
+- `apps/web/src/site-pages/MemberPages.tsx`
+- `apps/web/src/site-pages/WalletPages.tsx`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Full Jest: PASS, 14 suites and 69 tests passed.
+- Workspace typecheck: PASS.
+- Production build: PASS for shared, API, and web.
+- MariaDB wallet suite: PASS, 39/39.
+- MariaDB registration: PASS, 1/1.
+- MariaDB authentication: PASS, 13/13.
+- MariaDB member: PASS, 7/7.
+- MariaDB matrix: PASS, 3/3 with sample cleanup.
+- MariaDB library: PASS, 5/5.
+- MariaDB concurrency: PASS, 1/1 with its guard enabled.
+- MariaDB content: PASS, 2/2 with its guard enabled.
+- `git diff --check`: PASS.
+- No development server was started or left running. No commit or push was made.
+
+### Decisions
+
+- Kept environment configuration with defaults of 10% bonus fee, 5% withdrawal
+  deduction, Rs. 500 minimum and Rs. 500 step.
+- Used integer paise and half-up percentage rounding.
+- Kept ledger `amountPaise` as gross for compatibility and added gross, fee and
+  net fields for reporting.
+- Manual admin activation records payment received without a wallet debit.
+- Existing normal activation, invoice, bonus, refund and matrix flows remain the
+  activation source of truth.
+
+### Pending
+
+- Apply the migration with `prisma migrate deploy` in each target environment.
+- Complete optional richer screenshot storage/UI and all remaining document
+  download/report/CSV surfaces in later admin work.
+
+## 2026-12-29 — Part 12B admin members, settings and reports
+
+### Prompt provided
+
+> Implement Part 12B: Library Settings, Package Settings, Member List/edit/block,
+> Member Income and separate Main/Withdraw ledgers, deposit/withdraw/transfer/
+> upgrade/refund/washout/audit histories, Matrix and invoice/credit-note PDFs,
+> server search/pagination/CSV formula protection/mobile tables, blocked-login
+> enforcement, full tests, all MariaDB suites, production build, stop dev servers,
+> update memory, do not commit/push.
+
+### What was built/changed
+
+- Added blocked-member state and session blocking, with login denied for blocked
+  users and root-member block protection.
+- Added package HSN/SAC settings and blocked timestamps to the Prisma schema and
+  migration.
+- Added admin report APIs for member search/pagination, member edit/password-reset
+  forcing, block/unblock, package settings, active-member income, Main/Withdraw
+  ledgers, and deposit/withdraw/transfer/upgrade/refund/washout/audit histories.
+- Added formula-protected filtered CSV exports and audit-log/bank-detail audit
+  surfaces.
+- Added owner/admin invoice and credit-note PDF endpoints with marked company
+  GST placeholders and owner/admin access checks.
+- Added Next.js admin routes and tables for all requested report areas, plus
+  package settings and member edit/block actions.
+
+### Files changed
+
+- `apps/api/prisma/schema.prisma`
+- `apps/api/prisma/migrations/20270102000000_part12b_admin_members/migration.sql`
+- `apps/api/src/middleware/auth.ts`
+- `apps/api/src/routes/auth.ts`
+- `apps/api/src/routes/member.ts`
+- `apps/api/src/routes/admin-reports.ts`
+- `apps/api/src/main.ts`
+- `apps/api/src/services/admin-reports.ts`
+- `apps/api/src/services/admin-reports.spec.ts`
+- `apps/api/src/services/documents.ts`
+- `apps/api/src/services/auth.integration.spec.ts`
+- `apps/web/src/App.tsx`
+- `apps/web/src/site-pages/AccountPages.tsx`
+- `apps/web/src/site-pages/AdminReports.tsx`
+- `apps/web/src/site-pages/MemberPages.tsx`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Migration deploy to local `learn2trades_test`: PASS.
+- Full Jest: PASS, 15 suites and 71 unit tests passed; integration guards
+  remain opt-in in the ordinary runner.
+- Workspace typecheck: PASS.
+- Production build: PASS.
+- MariaDB wallet suite: PASS, 39/39.
+- MariaDB registration: PASS, 1/1.
+- MariaDB authentication with blocked-login test: PASS, 14/14.
+- MariaDB member: PASS, 7/7.
+- MariaDB matrix: PASS, 3/3 with sample cleanup.
+- MariaDB library: PASS, 5/5.
+- MariaDB concurrency: PASS, 1/1.
+- MariaDB content: PASS, 2/2.
+- `git diff --check`: PASS.
+- No development server was started or left running. No commit or push was made.
+
+### Decisions
+
+- Inactive members may still log in; only explicitly blocked members are denied.
+- Root `LT0000001` is protected from block actions.
+- Package updates affect future activations only; existing order snapshots remain
+  unchanged.
+- Bank data remains masked in member/KYC views and is only copied to withdrawal
+  requests for admin processing.
+- PDFs use marked `[COMPANY GSTIN]` placeholders until real company GST details
+  are configured.
+
+### Pending
+
+- Add richer edit-page fields and real company GST details before deployment.
+- Add live PDF links to all admin invoice/credit-note history rows if document
+  IDs are displayed in later report refinements.
+
+## 2026-12-29 — Admin dashboard design
+
+### Prompt provided
+
+Restyle the admin dashboard to follow the layouts in the supplied screenshots,
+matching their design structure but retaining the project colors.
+
+### What was built/changed
+
+- Added a reusable admin shell with a persistent collapsible sidebar, page
+  header, responsive mobile navigation, and admin-session guard.
+- Nested existing admin routes under the shell and hid the public site header,
+  footer, and API status widget on admin pages.
+- Reworked the dashboard into responsive KPI-card rows using existing live
+  totals, and added a searchable, paginated income report with filtered CSV
+  export.
+- Added admin-specific styling based on the existing project design tokens.
+
+### Files changed
+
+- `apps/web/app/layout.tsx`
+- `apps/web/src/App.tsx`
+- `apps/web/src/site-pages/AdminLayout.tsx`
+- `apps/web/src/site-pages/WalletPages.tsx`
+- `apps/web/src/styles/admin-dashboard.css`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Web TypeScript typecheck: PASS.
+- Web production build: PASS.
+- `git diff --check`: PASS.
+- Prettier check for the changed admin shell/style and dashboard component
+  range: PASS. A full-file check still flags formatting elsewhere in the
+  already-modified `WalletPages.tsx`.
+- No dev server was started. No commit or push was made.
+
+### Decisions
+
+- Reused the existing dashboard and income-report APIs so displayed amounts,
+  member data, search, pagination, and exports remain server-backed.
+- Kept all colors aligned with project tokens; adapted only the layout and
+  component structure.
+
+### Pending items
+
+- None for the requested dashboard redesign.
+
+## 2026-12-29 — Consistent admin table design
+
+### Prompt provided
+
+Apply the exact dashboard member-income table design to every other admin
+table.
+
+### What was built/changed
+
+- Added shared admin table and scroll-wrapper styles matching the dashboard
+  table's header, row spacing, borders, typography, and rounded edges.
+- Applied the shared classes to admin reports and the member list; the common
+  table selectors also cover any `DataTable` rendered inside the admin shell.
+- Kept report-specific minimum widths so wide tables remain usable on small
+  screens through horizontal scrolling.
+
+### Files changed
+
+- `apps/web/src/site-pages/AdminReports.tsx`
+- `apps/web/src/site-pages/WalletPages.tsx`
+- `apps/web/src/styles/admin-dashboard.css`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Web TypeScript typecheck: PASS.
+- Web production build: PASS.
+- Prettier check for shared admin table styles: PASS.
+- `git diff --check`: PASS.
+- No dev server was started. No commit or push was made.
+
+### Decisions
+
+- Shared the visual treatment across admin tables without changing their
+  columns, data, pagination, or actions.
+
+### Pending items
+
+- None.
+
+## 2026-12-29 — Member income totals explanation
+
+### Prompt provided
+
+Explain why LT0000001's Member Income row shows Starter Rs. 750, Intern
+Rs. 250, gross Rs. 1,000, fee Rs. 50, and net Rs. 700 instead of the expected
+gross Rs. 750, fee Rs. 75, and net Rs. 675. Do not edit code.
+
+### What was built/changed
+
+- No application code was changed.
+- Traced the report aggregation, activation bonus rules, and historical ledger
+  migration. Identified a report bug: zero gross on a washed-out/cancelled
+  bonus falls back to its nominal amount and is counted in income totals.
+- Could not inspect the member's individual ledger rows because the available
+  database tool had no connection to the listed schema; exact entry statuses
+  and dates remain unverified.
+
+### Files changed
+
+- `memory.txt`
+
+### Tests carried out and results
+
+- Read-only source inspection; no tests run.
+- No code was edited.
+
+### Decisions
+
+- Explained the extra Starter Rs. 250 as consistent with the zero-gross
+  fallback bug, but did not claim a particular ledger entry caused it without
+  the member's underlying ledger rows.
+- Noted historical credits remain fee-free by design, so the fee can be Rs. 50
+  and net Rs. 700 for Rs. 750 of legitimate credits if one Rs. 250 credit
+  predates the fee migration and the other two incur Rs. 25 fees.
+
+### Pending items
+
+- Resolved in the 2026-12-29 database follow-up below.
+
+## 2026-12-29 — Verify LT0000001 member income against database
+
+### Prompt provided
+
+Connect to the database and re-check LT0000001's Member Income totals. Do not
+edit code.
+
+### What was built/changed
+
+- No application code was changed.
+- Connected read-only to the local `learn2trades_test` MariaDB database and
+  inspected the four STARTER/INTERN ledger entries and wallet balances for
+  LT0000001.
+- Confirmed a cancelled Starter bonus is included in gross and Starter income
+  by the current report aggregation.
+
+### Files changed
+
+- `memory.txt`
+
+### Tests carried out and results
+
+- Read-only database inspection: PASS.
+- Confirmed Main wallet Rs. 401.00 and Withdraw wallet Rs. 700.00.
+- No code was edited and no tests were run.
+
+### Decisions
+
+- The report's extra Rs. 250 is the cancelled Starter bonus from LT8057489's
+  refunded Starter activation. It has zero fee and does not affect wallet
+  balance, but the report still counts its preserved gross amount.
+- The corrected row is Starter Rs. 500, Intern Rs. 250, gross Rs. 750, fee
+  Rs. 50, net Rs. 700. One valid Starter bonus is a historical fee-free
+  credit; the Intern activation's two bonuses were charged Rs. 25 each.
+
+### Pending items
+
+- Correct the report aggregation to exclude washed-out and cancelled entries
+  from gross and per-package totals, once code changes are authorized.
+
+## 2026-12-29 — SweetAlert feedback in admin
+
+### Prompt provided
+
+Show admin-panel alerts as SweetAlert dialogs and refresh the page after the
+admin closes a dialog.
+
+### What was built/changed
+
+- Added SweetAlert2 and a reusable, themed admin alert component.
+- Converted admin success and error feedback across dashboard, reports,
+  member management, content management, wallets, refunds, withdrawals,
+  payment settings, matrix tree, and logout.
+- Reload the current page after the dialog closes. A session-scoped guard
+  prevents an identical persistent load error from causing an endless reload
+  loop.
+- Kept loading and informational statuses, and all member-facing feedback,
+  unchanged.
+
+### Files changed
+
+- `apps/web/package.json`
+- `package-lock.json`
+- `apps/web/app/layout.tsx`
+- `apps/web/src/site-pages/AdminAlert.tsx`
+- `apps/web/src/site-pages/AdminLayout.tsx`
+- `apps/web/src/site-pages/AdminReports.tsx`
+- `apps/web/src/site-pages/ContentPages.tsx`
+- `apps/web/src/site-pages/MatrixTreePages.tsx`
+- `apps/web/src/site-pages/WalletPages.tsx`
+- `apps/web/src/styles/admin-dashboard.css`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Web TypeScript typecheck: PASS.
+- Web production build: PASS.
+- Prettier check for the new alert component and formatted affected modules:
+  PASS. Full-file formatting checks still flag existing formatting in
+  `WalletPages.tsx` and `AdminReports.tsx`.
+- `git diff --check`: PASS.
+- Dependency installation audit: 0 vulnerabilities found.
+- No dev server was started. No commit or push was made.
+
+### Decisions
+
+- The modal uses the project’s dark palette and handles both error and success
+  feedback.
+- Closing the modal refreshes the current page, except when the same persistent
+  alert has already caused a reload; that guard prevents a reload loop.
+
+### Pending items
+
+- None.
+
+## 2026-12-29 — Testing phase 1 reset discussion
+
+### Prompt provided
+
+Discuss whether the configured database can be reset for a fresh testing phase
+while preserving admin login records and LT0000001's login credentials, setting
+LT0000001 inactive. Do not edit code.
+
+### What was built/changed
+
+- No application code or database data was changed.
+- Confirmed the configured database target is the local `learn2trades_test`
+  database.
+- Explained that a safe reset must preserve fixed package rows and the four
+  required LT0000001 matrix-root positions; package prices cannot simply be
+  removed, and external media objects are separate from database rows.
+
+### Files changed
+
+- `memory.txt`
+
+### Tests carried out and results
+
+- Read-only configuration inspection: PASS.
+- Inspected `G:\learndummy.sql` without displaying row data: it is 2,057 bytes
+  and contains no CREATE TABLE or INSERT statements, so it is not a usable
+  full-database export.
+- No destructive queries or code changes were made.
+
+### Decisions
+
+- A reset should clear test activity data while preserving admin accounts and
+  LT0000001's credential-bearing user row, with LT0000001 inactive and at
+  level zero.
+- Admin sessions should be cleared, requiring a fresh login.
+
+### Pending items
+
+- User confirmed the export target is `learn2trades_test`, approved the reset,
+  chose to keep company payment settings, and leave external media untouched.
+  The provided SQL file is not a valid full export; do not reset until a valid
+  backup is supplied or the user explicitly accepts proceeding without one.
+
+## 2026-12-29 — Rechecking the supplied database export
+
+### Prompt provided
+
+Recheck the attached `G:\learndummy.sql` export for the previously approved
+test-database reset.
+
+### What was built/changed
+
+- Re-read the project instructions and latest reset notes in `memory.txt`.
+- No application code or database data was changed.
+
+### Files changed
+
+- `memory.txt`
+
+### Tests carried out and results
+
+- Read-only structure check of `G:\learndummy.sql`: FAIL as a restorable export.
+  The file is 2,057 bytes and 75 lines, consisting only of comments and blank
+  lines; it has no schema or data statements.
+- No destructive SQL was run.
+
+### Decisions
+
+- Keep the reset paused until a usable full export is provided or the user
+  explicitly accepts proceeding without one.
+
+### Pending items
+
+- Await a valid full SQL export for `learn2trades_test`.
+
+## 2026-12-29 — Guiding the user to export a database backup
+
+### Prompt provided
+
+Explain in very simple steps how to export the test database as a usable SQL
+backup.
+
+### What was built/changed
+
+- Prepared step-by-step, read-only phpMyAdmin export guidance for the
+  `learn2trades_test` database.
+- No application code or database data was changed.
+
+### Files changed
+
+- `memory.txt`
+
+### Tests carried out and results
+
+- Confirmed the latest recorded database target and reset status from this
+  file.
+- No export was run and no database writes were made.
+
+### Decisions
+
+- The user should export all tables with both structure and data, using SQL,
+  and avoid exporting or modifying a production database.
+
+### Pending items
+
+- The user needs to upload the newly generated SQL export before the reset can
+  be reconsidered.
+
+## 2026-12-29 — HeidiSQL export instructions
+
+### Prompt provided
+
+Adapt the database backup steps because the user is using HeidiSQL.
+
+### What was built/changed
+
+- Prepared simple HeidiSQL steps to export all `learn2trades_test` tables with
+  both structure and data to one SQL file.
+- No application code or database data was changed.
+
+### Files changed
+
+- `memory.txt`
+
+### Tests carried out and results
+
+- Read the latest reset notes before responding.
+- No export was run and no database writes were made.
+
+### Decisions
+
+- Use the existing local test-database connection and save a single SQL file;
+  do not export production or import/drop any database.
+
+### Pending items
+
+- Await the user's newly exported SQL file; verify it before any reset.
+
+## 2026-12-29 — Interpreting the HeidiSQL export screen
+
+### Prompt provided
+
+Review the user's HeidiSQL SQL export screenshot and guide the next steps.
+
+### What was built/changed
+
+- Identified that `learn2trades_test` and 35 objects are selected, but the
+  screenshot's Data option is currently `No data`.
+- Guided the user to enable table structure and select INSERT data before
+  exporting.
+- No application code or database data was changed.
+
+### Files changed
+
+- `memory.txt`
+
+### Tests carried out and results
+
+- Visual check of the shared screenshot: export not yet configured to include
+  table data.
+- No export was run and no database writes were made.
+
+### Decisions
+
+- Keep Drop options unchecked and export the selected test database to one SQL
+  file with both structure and data.
+
+### Pending items
+
+- Await the completed SQL export and verify it before any reset.
+
+## 2026-12-29 — Testing phase 1 database reset
+
+### Prompt provided
+
+Use the supplied HeidiSQL export to complete the previously approved reset of
+the local `learn2trades_test` database with the confirmed preservation scope.
+
+### What was built/changed
+
+- Verified `G:\learning.sql` is a matching backup: 27 table definitions,
+  inserts for all 22 populated tables, all 8 live triggers, and no DROP
+  statements.
+- Cleared test activity, sessions, ledger/wallet transactions, library
+  database records, and other member data. External media objects were not
+  touched.
+- Preserved all admin accounts, company payment settings, the four package
+  rows, bonus rules, migration history, and LT0000001's identity and login
+  credential. LT0000001 is now inactive at level zero; its two wallets are
+  zeroed and its four matrix-root positions are preserved.
+- No application code was changed.
+
+### Files changed
+
+- `memory.txt`
+
+### Tests carried out and results
+
+- Backup coverage check against the local database: PASS (27/27 tables,
+  22/22 populated tables, 8/8 triggers; correct database target).
+- Reset verification: PASS (19 activity tables empty, one user remains,
+  root wallet balances zero, four root matrix nodes remain, protected records
+  unchanged, foreign keys valid, all 8 triggers restored).
+- `innodb_snapshot_isolation`: ON before and after.
+- No dev server was started. No commit or push was made.
+
+### Decisions
+
+- Admin sessions were cleared along with all other sessions; admins must sign
+  in again.
+- Company payment settings and external media objects remain untouched.
+
+### Pending items
+
+- The user can now set package values and upload/assign new library content.
+
+## 2026-12-29 — Post-reset admin setup guidance
+
+### Prompt provided
+
+Tell the user which admin-panel settings to configure after the fresh test
+database reset.
+
+### What was built/changed
+
+- Read-only check found package settings still contain the prior prices and
+  tax details; library content and package assignments are empty.
+- Payment settings still have a QR, payee name, and UPI ID; bank name, account
+  number, and IFSC are empty.
+- Confirmed LT0000001 remains inactive at level zero.
+- No application code or database data was changed.
+
+### Files changed
+
+- `memory.txt`
+
+### Tests carried out and results
+
+- Read-only checks against local `learn2trades_test`: PASS.
+- No settings were modified.
+
+### Decisions
+
+- Recommend reviewing package values, uploading and assigning library
+  materials, and verifying deposit payment details before testing top-ups.
+- Note that registration requires an active sponsor; do not activate the root
+  unless the user wants it active for testing.
+
+### Pending items
+
+- User to choose package values and provide/upload library content; confirm
+  whether to complete missing bank payment details.
+
+## 2026-12-29 — Fixing payment QR upload field limit
+
+### Prompt provided
+
+Investigate the admin Payment Settings screenshot error, “Too many fields,”
+and fix the upload.
+
+### What was built/changed
+
+- Found that the QR upload parser allowed only three text fields, while the
+  form submits six: payee, UPI, three bank fields, and admin password.
+- Raised the Multer field limit to six.
+- Updated the MariaDB integration test to submit all six fields and verify
+  bank details are saved in QR history.
+
+### Files changed
+
+- `apps/api/src/routes/wallets.ts`
+- `apps/api/src/services/wallets.integration.spec.ts`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Wallet MariaDB integration and unit tests: PASS (2 suites, 39 tests).
+- API typecheck: PASS.
+- `git diff --check`: PASS; only existing line-ending warnings were reported.
+- The test runner closed its temporary server and removed its temporary
+  database. No dev server was started or left running.
+
+### Decisions
+
+- Set the allowed field count to match the six fields currently sent by the
+  payment settings form; file uploads remain limited to one image and 2 MB.
+
+### Pending items
+
+- Retry saving the company payment QR in the admin panel.
+
+## 2026-12-29 — Diagnosing the browser “Failed to fetch” overlay
+
+### Prompt provided
+
+Investigate the screenshot showing a runtime `Failed to fetch` error in
+`fetchSession` at `/auth/me`.
+
+### What was built/changed
+
+- Confirmed the web app points to `http://localhost:4000/api` and the API
+  allows the configured frontend origin `http://localhost:3000`.
+- Local web and API servers respond; `/auth/me` returns the expected
+  unauthenticated response and the CSRF endpoint responds for the configured
+  origin.
+- Found that using `127.0.0.1:3000` instead of `localhost:3000` does not match
+  the configured CORS origin.
+- No application code or database data was changed.
+
+### Files changed
+
+- `memory.txt`
+
+### Tests carried out and results
+
+- Local web root and API health endpoint: PASS.
+- Auth session endpoint with `localhost:3000` origin: reachable; expected
+  unauthenticated response after sessions were cleared.
+- CORS check: PASS for `localhost:3000`; the IP alias does not match.
+
+### Decisions
+
+- Recommend opening the app at `http://localhost:3000`, refreshing, and
+  signing in again. Admin sessions were cleared during the database reset.
+
+### Pending items
+
+- If the error persists at the configured origin, capture the browser URL and
+  request details before changing CORS or application code.
+
+## 2026-12-29 — Explaining the Next.js dev indicator
+
+### Prompt provided
+
+Identify the persistent “1 Issue” badge shown in the admin-panel screenshot.
+
+### What was built/changed
+
+- Confirmed the web script runs `next dev -p 3000`; the Next.js N/issue badge is
+  a development indicator shown across routes.
+- Confirmed the `corporate` label is the admin login ID rendered by the admin
+  layout.
+- No application code or database data was changed.
+
+### Files changed
+
+- `memory.txt`
+
+### Tests carried out and results
+
+- Read-only inspection of the web package script and admin layout: PASS.
+- No build or runtime settings were changed.
+
+### Decisions
+
+- Explain that the indicator is development-only and that clicking “1 Issue”
+  shows the specific diagnostic; do not hide it without a request.
+
+### Pending items
+
+- If the user wants the exact diagnostic investigated, they can open the badge
+  and share its issue details.
+
+## 2026-12-29 — Starting fresh-phase testing
+
+### Prompt provided
+
+Advise whether to begin testing after the user checked the four admin settings.
+
+### What was built/changed
+
+- No application code or database data was changed.
+- Recommended beginning tests one flow at a time.
+
+### Files changed
+
+- `memory.txt`
+
+### Tests carried out and results
+
+- No tests were run; this was setup guidance.
+
+### Decisions
+
+- Remind the user that admin sessions were cleared and that registration needs
+  an active sponsor; LT0000001 is currently inactive.
+
+### Pending items
+
+- User may begin testing; activate a sponsor first if testing registration.
+
+## 2026-12-29 — Member wallet actions and separate pages
+
+### Prompt provided
+
+Implement seven member wallet actions: separate Main ledger and Add money pages;
+self-upgrade confirmation with balance validation; team activation/upgrade lookup
+by User ID and payer Main balance validation; separate Withdraw ledger; withdrawal
+request modal; and transfer-to-Main modal. Update this journal.
+
+### What was built/changed
+
+- Added routes and dedicated page views for Main wallet ledger, Add money, team
+  activation/upgrade, and Withdraw wallet ledger.
+- Converted wallet actions into working navigation/buttons; added self-upgrade,
+  withdrawal, and transfer modals.
+- Team lookup now shows current activation status, current level, next package,
+  and payer Main balance. Insufficient balance displays the requested message and
+  prevents submission; the API remains authoritative.
+- Withdrawal and transfer forms show the Rs. 500 minimum and Rs. 500 step; UTR
+  entry accepts the established 12–22 character reference range.
+- Added modal/action styling. Activation lookup returns status, covered by the
+  wallet integration test.
+
+### Files changed
+
+- `apps/web/src/App.tsx`
+- `apps/web/src/site-pages/WalletPages.tsx`
+- `apps/web/src/styles/member-dashboard.css`
+- `apps/api/src/services/wallets.ts`
+- `apps/api/src/services/wallets.integration.spec.ts`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Web typecheck: PASS.
+- API typecheck: PASS.
+- MariaDB wallet integration: PASS — 2 suites, 39 tests.
+- Production web build: PASS.
+- Full Jest: PASS — 15 suites and 71 tests passed; 8 suites and 61 tests were
+  skipped by the existing test configuration.
+- Prettier check and `git diff --check`: PASS.
+
+### Decisions
+
+- Keep amount and balance enforcement on the server; client validation provides
+  immediate feedback only.
+- Ledger pages currently use the wallet summary endpoint's latest-transaction
+  result, rather than introducing a new paginated ledger API in this UI task.
+
+### Pending items
+
+- Verify the wallet actions interactively in a browser with a signed-in member.
+- Full historical ledger pagination is not included; current ledger display is
+  limited to the latest entries returned by the existing API.
+
+## 2026-12-29 — Show one package per row on mobile
+
+### Prompt provided
+
+On `/dashboard/packages` in mobile view, show one package card per row.
+
+### What was built/changed
+
+- Added a page-specific class to the member Packages page and scoped a mobile
+  one-column grid override to it. Other member package grids keep their existing
+  layout.
+
+### Files changed
+
+- `apps/web/src/site-pages/ContentPages.tsx`
+- `apps/web/src/styles/member-dashboard.css`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Production web build: PASS.
+- Prettier check and `git diff --check`: PASS.
+
+### Decisions
+
+- Keep the change specific to `/dashboard/packages` so the dashboard's other
+  package cards and library grids are unaffected.
+
+### Pending items
+
+- Verify the one-column layout on a mobile browser/device.

@@ -35,6 +35,7 @@ import {
   transferWithdrawToMain,
 } from "./wallets.js";
 import { prisma } from "../lib/prisma.js";
+import { encryptKycDetails } from "./kyc.js";
 
 jest.mock("./email.js", () => ({
   sendEmail: jest.fn().mockResolvedValue({}),
@@ -89,6 +90,19 @@ integrationSuite("Part 6 wallets and activation on MariaDB 12.3", () => {
       select: { id: true, userId: true },
     });
     createdUsers.push(member);
+    await prisma.kycProfile.create({
+      data: {
+        userId: member.id,
+        ...encryptKycDetails({
+          pan: "ABCDE1234F",
+          accountHolderName: name,
+          accountNumber: "123456789012",
+          ifsc: "ABCD0123456",
+          upiNumber: "9876543210",
+          upiId: "member@upi",
+        }),
+      },
+    });
     return member;
   }
 
@@ -184,6 +198,9 @@ integrationSuite("Part 6 wallets and activation on MariaDB 12.3", () => {
     password: string;
     name?: string;
     upiId?: string;
+    bankName?: string;
+    bankAccountNumber?: string;
+    bankIfsc?: string;
     bytes?: Buffer;
     fileName?: string;
     mimeType?: string;
@@ -191,6 +208,9 @@ integrationSuite("Part 6 wallets and activation on MariaDB 12.3", () => {
     const form = new FormData();
     form.set("payeeName", input.name ?? "Learn 2 Trades");
     form.set("upiId", input.upiId ?? "company-test@upi");
+    form.set("bankName", input.bankName ?? "");
+    form.set("bankAccountNumber", input.bankAccountNumber ?? "");
+    form.set("bankIfsc", input.bankIfsc ?? "");
     form.set("password", input.password);
     const imageBytes =
       input.bytes ??
@@ -257,6 +277,7 @@ integrationSuite("Part 6 wallets and activation on MariaDB 12.3", () => {
     await mkdir(temporaryDirectory, { recursive: true });
     originalStorageDirectory = process.env.QR_TOPUP_STORAGE_DIR;
     process.env.QR_TOPUP_STORAGE_DIR = path.join(temporaryDirectory, "private");
+    process.env.KYC_ENCRYPTION_KEY = "ab".repeat(32);
     originalCronSecret = process.env.CRON_SECRET;
     cronSecret = randomBytes(48).toString("hex");
     process.env.CRON_SECRET = cronSecret;
@@ -401,7 +422,13 @@ integrationSuite("Part 6 wallets and activation on MariaDB 12.3", () => {
     });
     expect(oversizedImage.status).toBe(413);
 
-    const initialUpload = await uploadCompanyQr({ token: adminToken, password: adminPassword });
+    const initialUpload = await uploadCompanyQr({
+      token: adminToken,
+      password: adminPassword,
+      bankName: "Test Bank",
+      bankAccountNumber: "1234567890",
+      bankIfsc: "TEST0000000",
+    });
     expect(initialUpload.status).toBe(201);
     const initial = (await initialUpload.json()) as { id: number; imageUrl: string };
     const firstHistory = await fetch(`${baseUrl}/api/admin/wallets/company-qr`, {
@@ -412,6 +439,9 @@ integrationSuite("Part 6 wallets and activation on MariaDB 12.3", () => {
         id: initial.id,
         payeeName: "Learn 2 Trades",
         upiId: "company-test@upi",
+        bankName: "Test Bank",
+        bankAccountNumber: "1234567890",
+        bankIfsc: "TEST0000000",
         createdAt: expect.any(String),
         changedBy: { loginId: expect.stringContaining("walletadmin-") },
       },
@@ -439,7 +469,7 @@ integrationSuite("Part 6 wallets and activation on MariaDB 12.3", () => {
       ).status,
     ).toBe(403);
 
-    for (const invalidUtr of ["12345678901", "1234567890123", "12345678901a"]) {
+    for (const invalidUtr of ["12345678901", "12345678901!", ""]) {
       expect((await submitTopUpRequest(invalidUtr)).status).toBe(400);
     }
     const apiUtr = String(randomInt(0, 1_000_000_000_000)).padStart(12, "0");
@@ -646,6 +676,7 @@ integrationSuite("Part 6 wallets and activation on MariaDB 12.3", () => {
     const activatedRecipient = createdUsers.find((user) => user.id === firstActivation.userId);
     expect(activatedRecipient).toBeDefined();
     const nextPackage = await findActivationTarget(activatedRecipient!.userId);
+    expect(nextPackage).toMatchObject({ currentLevel: 1, status: UserStatus.ACTIVE });
     expect(nextPackage.nextPackage.level).toBe(2);
     expect(firstActivation.refundEligibleUntil?.getTime()).toBeGreaterThan(Date.now());
 
@@ -707,7 +738,7 @@ integrationSuite("Part 6 wallets and activation on MariaDB 12.3", () => {
     });
     await expect(
       transferWithdrawToMain(members.bonusMember.id, 1, randomUUID()),
-    ).rejects.toMatchObject({ status: 409 });
+    ).rejects.toMatchObject({ status: 400 });
     await expect(
       requestWithdrawal(members.bonusMember.id, 50_000, randomUUID()),
     ).rejects.toMatchObject({ status: 409 });
@@ -746,8 +777,8 @@ integrationSuite("Part 6 wallets and activation on MariaDB 12.3", () => {
 
     const transferKeys = [randomUUID(), randomUUID()];
     const simultaneousTransfers = await Promise.allSettled([
-      transferWithdrawToMain(members.bonusMember.id, 40_000, transferKeys[0]),
-      transferWithdrawToMain(members.bonusMember.id, 40_000, transferKeys[1]),
+      transferWithdrawToMain(members.bonusMember.id, 50_000, transferKeys[0]),
+      transferWithdrawToMain(members.bonusMember.id, 50_000, transferKeys[1]),
     ]);
     expect(simultaneousTransfers.filter((result) => result.status === "fulfilled")).toHaveLength(1);
     expect(simultaneousTransfers.filter((result) => result.status === "rejected")).toHaveLength(1);
@@ -755,7 +786,7 @@ integrationSuite("Part 6 wallets and activation on MariaDB 12.3", () => {
       (result) => result.status === "fulfilled",
     );
     await expect(
-      transferWithdrawToMain(members.bonusMember.id, 40_000, transferKeys[successfulTransferIndex]),
+      transferWithdrawToMain(members.bonusMember.id, 50_000, transferKeys[successfulTransferIndex]),
     ).resolves.toMatchObject({ transferred: true });
 
     const wallets = await prisma.wallet.findMany({
@@ -786,8 +817,8 @@ integrationSuite("Part 6 wallets and activation on MariaDB 12.3", () => {
     ).rejects.toThrow("Wallet transactions cannot be deleted");
     expect(wallets.filter((wallet) => wallet.userId === members.bonusMember.id)).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ type: WalletType.MAIN, balancePaise: 40_000 }),
-        expect.objectContaining({ type: WalletType.WITHDRAW, balancePaise: 10_000 }),
+        expect.objectContaining({ type: WalletType.MAIN, balancePaise: 50_000 }),
+        expect.objectContaining({ type: WalletType.WITHDRAW, balancePaise: 0 }),
       ]),
     );
   });
@@ -979,7 +1010,7 @@ integrationSuite("Part 6 wallets and activation on MariaDB 12.3", () => {
       status: 409,
     });
     await expect(transferWithdrawToMain(sponsor.id, 1, randomUUID())).rejects.toMatchObject({
-      status: 409,
+      status: 400,
     });
     await expect(activatePackage(sponsor.id, recipient.userId, randomUUID())).rejects.toMatchObject(
       {

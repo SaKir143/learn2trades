@@ -11,6 +11,7 @@ import {
 } from "react";
 import { useNavigate } from "react-router-dom";
 import { apiBase, fetchSession } from "./AccountPages";
+import { AdminAlert } from "./AdminAlert";
 
 type MatrixTier = 1 | 2 | 3 | 4;
 type MatrixNode = {
@@ -617,7 +618,9 @@ export function MatrixTreePage({ adminOnly }: { adminOnly: boolean }) {
           </div>
         ) : null}
 
-        {error ? (
+        {adminOnly ? (
+          <AdminAlert error={error} />
+        ) : error ? (
           <p className="matrix-error" role="alert">
             {error}
           </p>

@@ -11,6 +11,8 @@ export type KycDetails = {
   accountHolderName: string;
   accountNumber: string;
   ifsc: string;
+  upiNumber?: string;
+  upiId?: string;
 };
 
 export class KycConfigurationError extends Error {}
@@ -59,6 +61,8 @@ export function encryptKycDetails(details: KycDetails) {
         accountHolderName: details.accountHolderName,
         accountNumber: details.accountNumber,
         ifsc: details.ifsc,
+        upiNumber: details.upiNumber ?? "",
+        upiId: details.upiId ?? "",
       }),
       key,
       "bank",
@@ -100,6 +104,8 @@ export function decryptKycDetails(profile: Pick<
     accountHolderName: bankData.accountHolderName,
     accountNumber: bankData.accountNumber,
     ifsc: bankData.ifsc,
+    upiNumber: "upiNumber" in bankData && typeof bankData.upiNumber === "string" ? bankData.upiNumber : "",
+    upiId: "upiId" in bankData && typeof bankData.upiId === "string" ? bankData.upiId : "",
   };
 }
 
@@ -120,6 +126,8 @@ export function maskKycDetails(details: KycDetails, updatedAt: Date) {
     accountHolderName: maskName(details.accountHolderName),
     accountNumber: maskNumber(details.accountNumber),
     ifsc: "•••••••••••",
+    upiNumber: details.upiNumber ? `•••• ${details.upiNumber.slice(-4)}` : "",
+    upiId: details.upiId ? `••••${details.upiId.slice(-4)}` : "",
     updatedAt,
   };
 }

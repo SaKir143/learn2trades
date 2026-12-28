@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { apiBase, fetchCsrf, fetchSession } from "./AccountPages";
+import { AdminAlert } from "./AdminAlert";
 
 type WalletSummary = {
   wallets: { main: { balancePaise: number }; withdraw: { balancePaise: number } };
@@ -36,6 +37,8 @@ type WalletSummary = {
 type ActivationTarget = {
   userId: string;
   fullName: string;
+  currentLevel: number;
+  status: "ACTIVE" | "INACTIVE";
   nextPackage: {
     level: number;
     name: string;
@@ -166,10 +169,12 @@ function ProtectedImage({
   imageUrl,
   alt,
   className = "company-qr-preview",
+  onError,
 }: {
   imageUrl: string;
   alt: string;
   className?: string;
+  onError?: (message: string) => void;
 }) {
   const [objectUrl, setObjectUrl] = useState("");
   const [failed, setFailed] = useState(false);
@@ -197,8 +202,14 @@ function ProtectedImage({
     };
   }, [imageUrl]);
 
+  useEffect(() => {
+    if (failed && onError) onError("Could not load this protected image.");
+  }, [failed, onError]);
+
   if (objectUrl) return <img className={className} src={objectUrl} alt={alt} />;
-  if (failed) return <p role="alert">Could not load this protected image.</p>;
+  if (failed) {
+    return onError ? null : <p role="alert">Could not load this protected image.</p>;
+  }
   return <p role="status">Loading image preview…</p>;
 }
 
@@ -223,6 +234,12 @@ function formatWalletBalance(amountPaise: number) {
   })}`;
 }
 
+type WalletCardAction = {
+  label: string;
+  to?: string;
+  onClick?: () => void;
+};
+
 function WalletBalanceCard({
   name,
   balancePaise,
@@ -232,7 +249,7 @@ function WalletBalanceCard({
   name: string;
   balancePaise: number;
   detailsHref: string;
-  actions: string[];
+  actions: WalletCardAction[];
 }) {
   return (
     <article className="member-wallet-balance-card">
@@ -246,15 +263,511 @@ function WalletBalanceCard({
         <h2>{formatWalletBalance(balancePaise)}</h2>
         <div className="member-wallet-balance-details">
           <h3>Available Balance</h3>
-          <a href={detailsHref}>View Details</a>
+          <Link to={detailsHref}>View Details</Link>
         </div>
         <hr />
         <h3 className="member-wallet-actions-title">What you can do</h3>
         <ul className="member-wallet-actions-list">
-          {actions.map((action) => <li key={action}>• {action}</li>)}
+          {actions.map((action) => (
+            <li key={action.label}>
+              {action.to ? (
+                <Link to={action.to}>• {action.label}</Link>
+              ) : (
+                <button onClick={action.onClick} type="button">
+                  • {action.label}
+                </button>
+              )}
+            </li>
+          ))}
         </ul>
       </div>
     </article>
+  );
+}
+
+function WalletModal({
+  title,
+  onClose,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <div className="wallet-modal-backdrop">
+      <section
+        aria-labelledby="wallet-modal-title"
+        aria-modal="true"
+        className="wallet-modal"
+        onKeyDown={(event) => {
+          if (event.key === "Escape") onClose();
+        }}
+        role="dialog"
+        tabIndex={-1}
+      >
+        <div className="wallet-modal__header">
+          <h2 id="wallet-modal-title">{title}</h2>
+          <button className="wallet-modal__close" onClick={onClose} type="button">
+            Close
+          </button>
+        </div>
+        {children}
+      </section>
+    </div>
+  );
+}
+
+export function AdminDashboardPage() {
+  const [data, setData] = useState<{
+    members: { total: number; active: number; inactive: number };
+    tiers: { tier1: number; tier2: number; tier3: number; tier4: number };
+    money: {
+      inwardPaise: number;
+      paidWithdrawalPaise: number;
+      pendingWithdrawalPaise: number;
+      balancePaise: number;
+      washoutPaise: number;
+      mainBalancePaise: number;
+      withdrawBalancePaise: number;
+      refundsCreditedPaise: number;
+      bonusFeeCollectedPaise: number;
+      withdrawalDeductionPaise: number;
+    };
+  } | null>(null);
+  const [report, setReport] = useState<{
+    rows: Record<string, unknown>[];
+    page: number;
+    totalPages: number;
+    total: number;
+  } | null>(null);
+  const [search, setSearch] = useState("");
+  const [appliedSearch, setAppliedSearch] = useState("");
+  const [error, setError] = useState("");
+  useEffect(() => {
+    fetch(`${apiBase()}/admin/wallets/dashboard`, { credentials: "include" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error(await responseError(response));
+        setData(await response.json());
+      })
+      .catch((requestError: unknown) =>
+        setError(requestError instanceof Error ? requestError.message : "Unable to load dashboard"),
+      );
+  }, []);
+
+  async function loadIncomeReport(page = 1) {
+    setError("");
+    try {
+      const params = new URLSearchParams({ page: String(page), pageSize: "10" });
+      if (appliedSearch) params.set("search", appliedSearch);
+      const response = await fetch(`${apiBase()}/admin/reports/income?${params}`, {
+        credentials: "include",
+      });
+      if (!response.ok) throw new Error(await responseError(response));
+      setReport(await response.json());
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error ? requestError.message : "Unable to load member report",
+      );
+    }
+  }
+
+  useEffect(() => {
+    void loadIncomeReport(1);
+  }, [appliedSearch]);
+
+  function formatCount(value: number) {
+    return value.toLocaleString("en-IN");
+  }
+
+  const memberMetrics = data
+    ? [
+        { label: "Total members", value: formatCount(data.members.total) },
+        { label: "Active members", value: formatCount(data.members.active) },
+        { label: "Inactive members", value: formatCount(data.members.inactive) },
+      ]
+    : [];
+  const tierMetrics = data
+    ? [
+        { label: "Tier 1 members", value: formatCount(data.tiers.tier1) },
+        { label: "Tier 2 members", value: formatCount(data.tiers.tier2) },
+        { label: "Tier 3 members", value: formatCount(data.tiers.tier3) },
+        { label: "Tier 4 members", value: formatCount(data.tiers.tier4) },
+      ]
+    : [];
+  const moneyMetrics: { label: string; value: string; detail?: string }[] = data
+    ? [
+        { label: "Total inward", value: formatPaise(data.money.inwardPaise) },
+        {
+          label: "Total withdrawn",
+          value: `Paid: ${formatPaise(data.money.paidWithdrawalPaise)}`,
+          detail: `Pending: ${formatPaise(data.money.pendingWithdrawalPaise)}`,
+        },
+        { label: "Balance", value: formatPaise(data.money.balancePaise) },
+        { label: "Total washout", value: formatPaise(data.money.washoutPaise) },
+      ]
+    : [];
+  const walletMetrics: { label: string; value: string; detail?: string }[] = data
+    ? [
+        { label: "Main wallet balances", value: formatPaise(data.money.mainBalancePaise) },
+        { label: "Withdraw wallet balances", value: formatPaise(data.money.withdrawBalancePaise) },
+        { label: "Refunds credited", value: formatPaise(data.money.refundsCreditedPaise) },
+        {
+          label: "Total fees",
+          value: `10% platform fee: ${formatPaise(data.money.bonusFeeCollectedPaise)}`,
+          detail: `5% withdrawal deductions: ${formatPaise(data.money.withdrawalDeductionPaise)}`,
+        },
+      ]
+    : [];
+
+  return (
+    <main className="admin-dashboard">
+      <header className="admin-dashboard-heading">
+        <div>
+          <h1>Dashboard</h1>
+          <p>Overview of members, wallets and platform activity.</p>
+        </div>
+      </header>
+      <AdminAlert error={error} />
+      {!data ? <p role="status">Loading dashboard…</p> : null}
+      {data ? (
+        <>
+          <section className="admin-kpi-grid admin-kpi-grid--three" aria-label="Member totals">
+            {memberMetrics.map((metric) => (
+              <article className="admin-kpi-card" key={metric.label}>
+                <span className="admin-kpi-label">{metric.label}</span>
+                <strong className="admin-kpi-value">{metric.value}</strong>
+              </article>
+            ))}
+          </section>
+          <section className="admin-kpi-grid" aria-label="Matrix tier members">
+            {tierMetrics.map((metric) => (
+              <article className="admin-kpi-card" key={metric.label}>
+                <span className="admin-kpi-label">{metric.label}</span>
+                <strong className="admin-kpi-value">{metric.value}</strong>
+              </article>
+            ))}
+          </section>
+          <section className="admin-kpi-grid" aria-label="Income and withdrawals">
+            {moneyMetrics.map((metric) => (
+              <article
+                className={`admin-kpi-card${metric.detail ? " admin-kpi-card--detailed" : ""}`}
+                key={metric.label}
+              >
+                <span className="admin-kpi-label">{metric.label}</span>
+                <strong className="admin-kpi-value">{metric.value}</strong>
+                {metric.detail ? <span className="admin-kpi-detail">{metric.detail}</span> : null}
+              </article>
+            ))}
+          </section>
+          <section className="admin-kpi-grid" aria-label="Wallet balances and fees">
+            {walletMetrics.map((metric) => (
+              <article
+                className={`admin-kpi-card${metric.detail ? " admin-kpi-card--detailed" : ""}`}
+                key={metric.label}
+              >
+                <span className="admin-kpi-label">{metric.label}</span>
+                <strong className="admin-kpi-value">{metric.value}</strong>
+                {metric.detail ? <span className="admin-kpi-detail">{metric.detail}</span> : null}
+              </article>
+            ))}
+          </section>
+        </>
+      ) : null}
+      <section className="admin-dashboard-report">
+        <header className="admin-dashboard-report-header">
+          <div>
+            <h2>Member income report</h2>
+            <p>Income and wallet balances from the latest member records.</p>
+          </div>
+          <a
+            className="button button--secondary"
+            href={`${apiBase()}/admin/reports/export/income${appliedSearch ? `?search=${encodeURIComponent(appliedSearch)}` : ""}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Download CSV
+          </a>
+        </header>
+        <div className="admin-report-toolbar">
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              setAppliedSearch(search.trim());
+            }}
+          >
+            <input
+              aria-label="Search member income"
+              className="form-control"
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search name, member ID or mobile"
+              value={search}
+            />
+            <button className="button button--secondary" type="submit">
+              Search
+            </button>
+          </form>
+          {report ? <span>{formatCount(report.total)} members</span> : null}
+        </div>
+        <div className="admin-table-wrap">
+          <table className="admin-data-table admin-dashboard-table">
+            <thead>
+              <tr>
+                {[
+                  "S.No",
+                  "Member",
+                  "ID",
+                  "Starter",
+                  "Intern",
+                  "Explorer",
+                  "Mastery",
+                  "Gross income",
+                  "10% fee",
+                  "Net income",
+                  "Paid withdrawals",
+                  "Transfers",
+                  "Main balance",
+                  "Withdraw balance",
+                ].map((column) => (
+                  <th key={column}>{column}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {report?.rows.map((row, index) => (
+                <tr key={String(row.id ?? index)}>
+                  <td>{String(row.serial ?? index + 1)}</td>
+                  <td>{String(row.name ?? "")}</td>
+                  <td>{String(row.userId ?? "")}</td>
+                  {[
+                    "starter",
+                    "intern",
+                    "explorer",
+                    "mastery",
+                    "grossIncomePaise",
+                    "feePaise",
+                    "netIncomePaise",
+                    "paidWithdrawalsPaise",
+                    "transfersPaise",
+                    "mainBalancePaise",
+                    "withdrawBalancePaise",
+                  ].map((key) => (
+                    <td key={key}>{formatPaise(Number(row[key] ?? 0))}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {report?.rows.length === 0 ? <p role="status">No members match this search.</p> : null}
+        {report ? (
+          <div className="admin-table-pagination">
+            <button
+              className="button button--secondary"
+              disabled={report.page <= 1}
+              onClick={() => void loadIncomeReport(report.page - 1)}
+              type="button"
+            >
+              Previous
+            </button>
+            <span>
+              Page {report.page} of {Math.max(1, report.totalPages)}
+            </span>
+            <button
+              className="button button--secondary"
+              disabled={report.page >= report.totalPages}
+              onClick={() => void loadIncomeReport(report.page + 1)}
+              type="button"
+            >
+              Next
+            </button>
+          </div>
+        ) : !error ? (
+          <p role="status">Loading member report…</p>
+        ) : null}
+      </section>
+    </main>
+  );
+}
+
+export function AdminActivationPage() {
+  const [targetUserId, setTargetUserId] = useState("");
+  const [target, setTarget] = useState<ActivationTarget | null>(null);
+  const [reference, setReference] = useState("");
+  const [remarks, setRemarks] = useState("");
+  const [password, setPassword] = useState("");
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  async function lookup(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    try {
+      const response = await fetch(
+        `${apiBase()}/admin/wallets/activation-target/${encodeURIComponent(targetUserId.trim())}`,
+        { credentials: "include" },
+      );
+      if (!response.ok) throw new Error(await responseError(response));
+      setTarget((await response.json()) as ActivationTarget);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Lookup failed");
+    }
+  }
+  async function activate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    setMessage("");
+    try {
+      await sendWalletRequest("/admin/wallets/activations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey() },
+        body: JSON.stringify({
+          recipientUserId: targetUserId.trim(),
+          paymentReference: reference.trim(),
+          remarks: remarks.trim(),
+          password: password,
+        }),
+      });
+      setMessage("Payment received and member activation completed.");
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Activation failed");
+    }
+  }
+  return (
+    <main className="account-page section-shell content-page">
+      <section className="account-card content-card">
+        <p className="eyebrow">Admin</p>
+        <h1>Member activation</h1>
+        <AdminAlert error={error} success={message} />
+        <form className="content-upload-form" onSubmit={lookup}>
+          <label className="form-field">
+            <span>User ID</span>
+            <input
+              className="form-control"
+              value={targetUserId}
+              maxLength={9}
+              onChange={(event) => setTargetUserId(event.target.value)}
+              required
+            />
+          </label>
+          <button className="button button--secondary" type="submit">
+            Look up member
+          </button>
+        </form>
+        {target ? (
+          <form className="content-upload-form" onSubmit={activate}>
+            <p>
+              {target.fullName} · Status lookup · Next {target.nextPackage.name} ·{" "}
+              {formatPaise(target.nextPackage.pricePaise)}
+            </p>
+            <label className="form-field">
+              <span>Payment reference</span>
+              <input
+                className="form-control"
+                value={reference}
+                minLength={12}
+                maxLength={22}
+                onChange={(event) => setReference(event.target.value)}
+                required
+              />
+            </label>
+            <label className="form-field">
+              <span>Remarks</span>
+              <textarea
+                className="form-control"
+                value={remarks}
+                maxLength={500}
+                onChange={(event) => setRemarks(event.target.value)}
+                required
+              />
+            </label>
+            <label className="form-field">
+              <span>Admin password</span>
+              <input
+                className="form-control"
+                type="password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                required
+              />
+            </label>
+            <button className="button button--primary" type="submit">
+              Record received payment and activate
+            </button>
+          </form>
+        ) : null}
+      </section>
+    </main>
+  );
+}
+
+export function AdminWithdrawalsPage() {
+  const [rows, setRows] = useState<Array<Record<string, unknown>>>([]);
+  const [error, setError] = useState("");
+  async function load() {
+    const response = await fetch(`${apiBase()}/admin/wallets/withdrawals`, {
+      credentials: "include",
+    });
+    if (!response.ok) throw new Error(await responseError(response));
+    setRows((await response.json()) as Array<Record<string, unknown>>);
+  }
+  useEffect(() => {
+    void load().catch((requestError) =>
+      setError(requestError instanceof Error ? requestError.message : "Unable to load withdrawals"),
+    );
+  }, []);
+  async function resolve(id: string, decision: "accept" | "decline") {
+    try {
+      await sendWalletRequest(`/admin/wallets/withdrawals/${encodeURIComponent(id)}/${decision}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          decision === "decline"
+            ? { remarks: "Declined after admin review" }
+            : { paymentMode: "Bank" },
+        ),
+      });
+      await load();
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error ? requestError.message : "Unable to process withdrawal",
+      );
+    }
+  }
+  return (
+    <main className="account-page section-shell content-page">
+      <section className="account-card content-card">
+        <p className="eyebrow">Admin</p>
+        <h1>Withdraw history</h1>
+        <AdminAlert error={error} />
+        {rows.map((row) => (
+          <article className="member-package-card" key={String(row.id)}>
+            <p>
+              {String(row.status)} · {formatPaise(Number(row.amountPaise))} · deduction{" "}
+              {formatPaise(Number(row.deductionPaise))}
+            </p>
+            {row.status === "requested" ? (
+              <div className="content-actions">
+                <button
+                  className="button button--primary"
+                  type="button"
+                  onClick={() => void resolve(String(row.id), "accept")}
+                >
+                  Accept paid
+                </button>
+                <button
+                  className="button button--secondary"
+                  type="button"
+                  onClick={() => void resolve(String(row.id), "decline")}
+                >
+                  Decline
+                </button>
+              </div>
+            ) : null}
+          </article>
+        ))}
+        {rows.length === 0 ? <p>No withdrawal requests.</p> : null}
+      </section>
+    </main>
   );
 }
 
@@ -276,7 +789,9 @@ function idempotencyKey() {
   return globalThis.crypto.randomUUID();
 }
 
-export function MemberWalletPage() {
+type MemberWalletView = "home" | "main-ledger" | "add-funds" | "activation" | "withdraw-ledger";
+
+export function MemberWalletPage({ view = "home" }: { view?: MemberWalletView }) {
   const [summary, setSummary] = useState<WalletSummary | null>(null);
   const [refundSummary, setRefundSummary] = useState<MemberRefundSummary | null>(null);
   const [sessionId, setSessionId] = useState("");
@@ -295,6 +810,11 @@ export function MemberWalletPage() {
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [showRefundConfirmation, setShowRefundConfirmation] = useState(false);
+  const [showSelfUpgradeConfirmation, setShowSelfUpgradeConfirmation] = useState(false);
+  const [showWithdrawModal, setShowWithdrawModal] = useState(false);
+  const [showTransferModal, setShowTransferModal] = useState(false);
+  const [selfUpgradeTarget, setSelfUpgradeTarget] = useState<ActivationTarget | null>(null);
+  const [selfUpgradeError, setSelfUpgradeError] = useState("");
   const navigate = useNavigate();
   const operationKeys = useRef(new Map<string, { fingerprint: string; key: string }>());
   const companyQrObjectUrl = useRef<string | null>(null);
@@ -379,8 +899,10 @@ export function MemberWalletPage() {
       await action();
       setMessage(successMessage);
       await loadSummary();
+      return true;
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "The request failed");
+      return false;
     } finally {
       setBusy(false);
     }
@@ -393,8 +915,8 @@ export function MemberWalletPage() {
       setError("Payments are temporarily unavailable.");
       return;
     }
-    if (!/^\d{12}$/.test(utr)) {
-      setError("UTR must contain exactly 12 digits.");
+    if (!/^[A-Za-z0-9]{12,22}$/.test(utr)) {
+      setError("Payment reference must contain 12 to 22 letters or digits.");
       return;
     }
     if (!amountPaise || !screenshot) {
@@ -417,15 +939,18 @@ export function MemberWalletPage() {
     const amountPaise = paiseFromRupees(transferAmount);
     if (!amountPaise) return setError("Enter a valid transfer amount.");
     const key = getOperationKey("transfer", String(amountPaise));
-    await perform(async () => {
+    const succeeded = await perform(async () => {
       await sendWalletRequest("/wallets/transfers/withdraw-to-main", {
         method: "POST",
         headers: { "Content-Type": "application/json", "Idempotency-Key": key },
         body: JSON.stringify({ amountPaise }),
       });
+    }, "Funds transferred to your Main wallet.");
+    if (succeeded) {
       setTransferAmount("");
       clearOperationKey("transfer");
-    }, "Funds transferred to your Main wallet.");
+      setShowTransferModal(false);
+    }
   }
 
   async function withdraw(event: FormEvent<HTMLFormElement>) {
@@ -433,15 +958,27 @@ export function MemberWalletPage() {
     const amountPaise = paiseFromRupees(withdrawAmount);
     if (!amountPaise) return setError("Enter a valid withdrawal amount.");
     const key = getOperationKey("withdrawal", String(amountPaise));
-    await perform(async () => {
+    const succeeded = await perform(async () => {
       await sendWalletRequest("/wallets/withdrawal-requests", {
         method: "POST",
         headers: { "Content-Type": "application/json", "Idempotency-Key": key },
         body: JSON.stringify({ amountPaise }),
       });
+    }, "Withdrawal request submitted. The requested funds are reserved.");
+    if (succeeded) {
       setWithdrawAmount("");
       clearOperationKey("withdrawal");
-    }, "Withdrawal request submitted. The requested funds are reserved.");
+      setShowWithdrawModal(false);
+    }
+  }
+
+  async function fetchActivationTarget(userId: string) {
+    const response = await fetch(
+      `${apiBase()}/wallets/activation-target/${encodeURIComponent(userId.trim())}`,
+      { credentials: "include" },
+    );
+    if (!response.ok) throw new Error(await responseError(response));
+    return (await response.json()) as ActivationTarget;
   }
 
   async function lookupTarget(event: FormEvent<HTMLFormElement>) {
@@ -451,12 +988,7 @@ export function MemberWalletPage() {
     setMessage("");
     setTarget(null);
     try {
-      const response = await fetch(
-        `${apiBase()}/wallets/activation-target/${encodeURIComponent(targetUserId.trim())}`,
-        { credentials: "include" },
-      );
-      if (!response.ok) throw new Error(await responseError(response));
-      setTarget((await response.json()) as ActivationTarget);
+      setTarget(await fetchActivationTarget(targetUserId));
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Member lookup failed");
     } finally {
@@ -464,19 +996,55 @@ export function MemberWalletPage() {
     }
   }
 
-  async function activate() {
-    if (!target) return;
-    const key = getOperationKey("activation", `${target.userId}:${target.nextPackage.level}`);
-    await perform(async () => {
+  async function openSelfUpgrade() {
+    if (!sessionId) return;
+    setBusy(true);
+    setError("");
+    setSelfUpgradeError("");
+    try {
+      setSelfUpgradeTarget(await fetchActivationTarget(sessionId));
+      setShowSelfUpgradeConfirmation(true);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Package lookup failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function activate(activationTarget: ActivationTarget | null = target) {
+    if (!activationTarget) return false;
+    if (!summary || summary.wallets.main.balancePaise < activationTarget.nextPackage.pricePaise) {
+      const insufficientBalance = "No sufficient balance available!";
+      setError(insufficientBalance);
+      setSelfUpgradeError(insufficientBalance);
+      return false;
+    }
+    const key = getOperationKey(
+      "activation",
+      `${activationTarget.userId}:${activationTarget.nextPackage.level}`,
+    );
+    const succeeded = await perform(async () => {
       await sendWalletRequest("/wallets/activations", {
         method: "POST",
         headers: { "Content-Type": "application/json", "Idempotency-Key": key },
-        body: JSON.stringify({ recipientUserId: target.userId }),
+        body: JSON.stringify({ recipientUserId: activationTarget.userId }),
       });
+    }, "Package activated.");
+    if (succeeded) {
       setTarget(null);
+      setSelfUpgradeTarget(null);
       setTargetUserId(sessionId);
       clearOperationKey("activation");
-    }, "Package activated.");
+      setSelfUpgradeError("");
+    }
+    return succeeded;
+  }
+
+  async function confirmSelfUpgrade() {
+    if (!selfUpgradeTarget) return;
+    setSelfUpgradeError("");
+    const succeeded = await activate(selfUpgradeTarget);
+    if (succeeded) setShowSelfUpgradeConfirmation(false);
   }
 
   async function requestRefund() {
@@ -505,43 +1073,78 @@ export function MemberWalletPage() {
     }
   }
 
+  const pageTitle = {
+    home: "Wallet",
+    "main-ledger": "Main wallet ledger",
+    "add-funds": "Add funds",
+    activation: "Team member activation",
+    "withdraw-ledger": "Withdraw wallet ledger",
+  }[view];
+
   return (
     <main className="member-page member-wallet-page">
       <header className="member-page-header">
-        <Link to="/dashboard" aria-label="Go back" className="member-back-button">
+        <Link
+          to={view === "home" ? "/dashboard" : "/dashboard/wallet"}
+          aria-label="Go back"
+          className="member-back-button"
+        >
           <img src="/assets/icons/arrow-left.svg" alt="" />
         </Link>
-        <h1>Wallet</h1>
+        <h1>{pageTitle}</h1>
         <span className="member-header-spacer" aria-hidden="true" />
       </header>
-      {loading ? <p className="member-wallet-notice" role="status">Loading wallets…</p> : null}
-        {error ? (
-          <p className="member-wallet-notice member-wallet-notice--error" role="alert">
-            {error}
-          </p>
-        ) : null}
-        {message ? (
-          <p className="member-wallet-notice" role="status">
-            {message}
-          </p>
-        ) : null}
-        {summary ? (
-          <>
+      {loading ? (
+        <p className="member-wallet-notice" role="status">
+          Loading wallets…
+        </p>
+      ) : null}
+      {error ? (
+        <p className="member-wallet-notice member-wallet-notice--error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      {message ? (
+        <p className="member-wallet-notice" role="status">
+          {message}
+        </p>
+      ) : null}
+      {summary ? (
+        <>
+          {view === "home" ? (
             <div className="member-wallet-balance-list">
               <WalletBalanceCard
                 name="Main Wallet"
                 balancePaise={summary.wallets.main.balancePaise}
-                detailsHref="#main-wallet-details"
-                actions={["Add Funds", "Self Upgrade", "Team Member Activation & Upgrade"]}
+                detailsHref="/dashboard/wallet/main-ledger"
+                actions={[
+                  { label: "Add Funds", to: "/dashboard/wallet/add-funds" },
+                  { label: "Self Upgrade", onClick: () => void openSelfUpgrade() },
+                  {
+                    label: "Team Member Activation & Upgrade",
+                    to: "/dashboard/wallet/activate-member",
+                  },
+                ]}
               />
               <WalletBalanceCard
                 name="Withdraw Wallet"
                 balancePaise={summary.wallets.withdraw.balancePaise}
-                detailsHref="#withdraw-wallet-details"
-                actions={["Request Withdrawal", "Transfer To Main Wallet"]}
+                detailsHref="/dashboard/wallet/withdraw-ledger"
+                actions={[
+                  {
+                    label: "Request Withdrawal",
+                    onClick: () => setShowWithdrawModal(true),
+                  },
+                  {
+                    label: "Transfer To Main Wallet",
+                    onClick: () => setShowTransferModal(true),
+                  },
+                ]}
               />
             </div>
+          ) : null}
 
+          {view === "home" ? (
             <section className="wallet-section" id="package-refunds">
               <h2>Package refunds</h2>
               {refundSummary?.openRefund?.order.package.level === 1 ? (
@@ -683,7 +1286,9 @@ export function MemberWalletPage() {
                 {refundSummary?.refunds.length === 0 ? <li>No package refunds yet.</li> : null}
               </ul>
             </section>
+          ) : null}
 
+          {view === "add-funds" ? (
             <section className="wallet-section" id="add-money">
               <h2>Add money</h2>
               <p>
@@ -732,12 +1337,12 @@ export function MemberWalletPage() {
                     className="form-control"
                     autoComplete="off"
                     inputMode="numeric"
-                    maxLength={12}
+                    maxLength={22}
                     minLength={12}
                     onChange={(event) => setUtr(event.target.value)}
-                    pattern="[0-9]{12}"
+                    pattern="[A-Za-z0-9]{12,22}"
                     required
-                    title="Enter exactly 12 digits."
+                    title="Enter 12 to 22 letters or digits."
                     value={utr}
                   />
                 </label>
@@ -762,49 +1367,14 @@ export function MemberWalletPage() {
                 </button>
               </form>
             </section>
+          ) : null}
 
-            <div className="wallet-action-grid">
-              <form className="content-upload-form" onSubmit={transfer}>
-                <h2>Transfer to Main</h2>
-                <p>One-way transfer from your own Withdraw wallet.</p>
-                <label className="form-field">
-                  <span className="form-field__label">Amount (Rs.)</span>
-                  <input
-                    className="form-control"
-                    inputMode="decimal"
-                    onChange={(event) => setTransferAmount(event.target.value)}
-                    required
-                    value={transferAmount}
-                  />
-                </label>
-                <button className="button button--secondary" disabled={busy} type="submit">
-                  Transfer
-                </button>
-              </form>
-              <form className="content-upload-form" onSubmit={withdraw}>
-                <h2>Request withdrawal</h2>
-                <p>Minimum Rs. 500. Funds are reserved; this submits a request only.</p>
-                <label className="form-field">
-                  <span className="form-field__label">Amount (Rs.)</span>
-                  <input
-                    className="form-control"
-                    inputMode="decimal"
-                    onChange={(event) => setWithdrawAmount(event.target.value)}
-                    required
-                    value={withdrawAmount}
-                  />
-                </label>
-                <button className="button button--secondary" disabled={busy} type="submit">
-                  Request withdrawal
-                </button>
-              </form>
-            </div>
-
+          {view === "activation" ? (
             <section className="wallet-section" id="package-activation">
               <h2>Activate a package</h2>
               <p>
-                Look up yourself or another member by User ID. The next package and full price are
-                shown before confirmation.
+                Look up a member by User ID to see their activation status and next package. Payment
+                comes from your Main wallet.
               </p>
               <form className="content-upload-form" onSubmit={lookupTarget}>
                 <label className="form-field">
@@ -826,6 +1396,10 @@ export function MemberWalletPage() {
                   <p>
                     {target.fullName} · {target.userId}
                   </p>
+                  <p>
+                    Current status: {target.status === "ACTIVE" ? "Active" : "Inactive"} · Current
+                    level: {target.currentLevel}
+                  </p>
                   <h3>
                     {target.nextPackage.name} (Level {target.nextPackage.level})
                   </h3>
@@ -833,6 +1407,15 @@ export function MemberWalletPage() {
                     {formatPaise(target.nextPackage.pricePaise)} including{" "}
                     {target.nextPackage.gstRate}% GST
                   </p>
+                  <p>
+                    Your Main wallet balance:{" "}
+                    {formatWalletBalance(summary.wallets.main.balancePaise)}
+                  </p>
+                  {summary.wallets.main.balancePaise < target.nextPackage.pricePaise ? (
+                    <p className="member-wallet-notice member-wallet-notice--error" role="alert">
+                      No sufficient balance available!
+                    </p>
+                  ) : null}
                   {target.nextPackage.level === 1 ? (
                     <p>
                       Only the activated member may request a Starter refund within 24 hours and
@@ -850,16 +1433,20 @@ export function MemberWalletPage() {
                   )}
                   <button
                     className="button button--primary"
-                    disabled={busy}
-                    onClick={() => void activate()}
+                    disabled={
+                      busy || summary.wallets.main.balancePaise < target.nextPackage.pricePaise
+                    }
+                    onClick={() => void activate(target)}
                     type="button"
                   >
-                    Confirm and pay from Main
+                    Proceed from Main wallet
                   </button>
                 </article>
               ) : null}
             </section>
+          ) : null}
 
+          {view === "home" ? (
             <section className="wallet-section">
               <h2>Add money requests</h2>
               <ul className="wallet-ledger">
@@ -877,7 +1464,9 @@ export function MemberWalletPage() {
                 {summary.topUps.length === 0 ? <li>No top-up requests yet.</li> : null}
               </ul>
             </section>
+          ) : null}
 
+          {view === "home" ? (
             <section className="wallet-section">
               <h2>Referral bonus history</h2>
               <ul className="wallet-ledger">
@@ -903,50 +1492,162 @@ export function MemberWalletPage() {
                 {summary.bonusEntries.length === 0 ? <li>No referral bonuses yet.</li> : null}
               </ul>
             </section>
+          ) : null}
 
+          {view === "main-ledger" ? (
             <section className="wallet-section" id="main-wallet-details">
-              <h2>Main wallet history</h2>
+              <h2>Main wallet ledger</h2>
+              <p>Showing the latest wallet transactions.</p>
               <ul className="wallet-ledger">
-                {summary.recentEntries.filter((entry) => entry.wallet === "MAIN").map((entry) => (
-                  <li key={entry.id}>
-                    <span>
-                      {entry.wallet} · {entry.type} ·{" "}
-                      {new Date(entry.createdAt).toLocaleString("en-IN", {
-                        timeZone: "Asia/Kolkata",
-                      })}
-                    </span>
-                    <strong>
-                      {entry.direction === "CREDIT" ? "+" : "−"}
-                      {formatPaise(entry.amountPaise)}
-                    </strong>
-                  </li>
-                ))}
-                {summary.recentEntries.every((entry) => entry.wallet !== "MAIN") ? <li>No Main wallet transactions yet.</li> : null}
+                {summary.recentEntries
+                  .filter((entry) => entry.wallet === "MAIN")
+                  .map((entry) => (
+                    <li key={entry.id}>
+                      <span>
+                        {entry.type} ·{" "}
+                        {new Date(entry.createdAt).toLocaleString("en-IN", {
+                          timeZone: "Asia/Kolkata",
+                        })}
+                      </span>
+                      <strong>
+                        {entry.direction === "CREDIT" ? "+" : "−"}
+                        {formatPaise(entry.amountPaise)}
+                      </strong>
+                    </li>
+                  ))}
+                {summary.recentEntries.every((entry) => entry.wallet !== "MAIN") ? (
+                  <li>No Main wallet transactions yet.</li>
+                ) : null}
               </ul>
             </section>
+          ) : null}
 
+          {view === "withdraw-ledger" ? (
             <section className="wallet-section" id="withdraw-wallet-details">
-              <h2>Withdraw wallet history</h2>
+              <h2>Withdraw wallet ledger</h2>
+              <p>Showing the latest wallet transactions.</p>
               <ul className="wallet-ledger">
-                {summary.recentEntries.filter((entry) => entry.wallet === "WITHDRAW").map((entry) => (
-                  <li key={entry.id}>
-                    <span>
-                      {entry.type} ·{" "}
-                      {new Date(entry.createdAt).toLocaleString("en-IN", {
-                        timeZone: "Asia/Kolkata",
-                      })}
-                    </span>
-                    <strong>
-                      {entry.direction === "CREDIT" ? "+" : "−"}
-                      {formatPaise(entry.amountPaise)}
-                    </strong>
-                  </li>
-                ))}
-                {summary.recentEntries.every((entry) => entry.wallet !== "WITHDRAW") ? <li>No Withdraw wallet transactions yet.</li> : null}
+                {summary.recentEntries
+                  .filter((entry) => entry.wallet === "WITHDRAW")
+                  .map((entry) => (
+                    <li key={entry.id}>
+                      <span>
+                        {entry.type} ·{" "}
+                        {new Date(entry.createdAt).toLocaleString("en-IN", {
+                          timeZone: "Asia/Kolkata",
+                        })}
+                      </span>
+                      <strong>
+                        {entry.direction === "CREDIT" ? "+" : "−"}
+                        {formatPaise(entry.amountPaise)}
+                      </strong>
+                    </li>
+                  ))}
+                {summary.recentEntries.every((entry) => entry.wallet !== "WITHDRAW") ? (
+                  <li>No Withdraw wallet transactions yet.</li>
+                ) : null}
               </ul>
             </section>
-          </>
-        ) : null}
+          ) : null}
+
+          {showSelfUpgradeConfirmation && selfUpgradeTarget ? (
+            <WalletModal
+              onClose={() => {
+                setShowSelfUpgradeConfirmation(false);
+                setSelfUpgradeError("");
+              }}
+              title="Confirm package upgrade"
+            >
+              <p>Did you need to upgrade to {selfUpgradeTarget.nextPackage.name}?</p>
+              <p>
+                Price: {formatPaise(selfUpgradeTarget.nextPackage.pricePaise)} · Main wallet
+                balance: {formatWalletBalance(summary.wallets.main.balancePaise)}
+              </p>
+              {selfUpgradeError ||
+              summary.wallets.main.balancePaise < selfUpgradeTarget.nextPackage.pricePaise ? (
+                <p className="member-wallet-notice member-wallet-notice--error" role="alert">
+                  {selfUpgradeError || "No sufficient balance available!"}
+                </p>
+              ) : null}
+              <div className="wallet-modal__actions">
+                <button
+                  className="button button--primary"
+                  disabled={
+                    busy ||
+                    summary.wallets.main.balancePaise < selfUpgradeTarget.nextPackage.pricePaise
+                  }
+                  onClick={() => void confirmSelfUpgrade()}
+                  type="button"
+                >
+                  {busy ? "Processing…" : "OK"}
+                </button>
+                <button
+                  className="button button--ghost"
+                  disabled={busy}
+                  onClick={() => setShowSelfUpgradeConfirmation(false)}
+                  type="button"
+                >
+                  Cancel
+                </button>
+              </div>
+            </WalletModal>
+          ) : null}
+
+          {showWithdrawModal ? (
+            <WalletModal onClose={() => setShowWithdrawModal(false)} title="Request withdrawal">
+              <p>
+                Minimum Rs. 500, in Rs. 500 increments. Funds are reserved when the request is
+                submitted; saved bank or UPI details are required.
+              </p>
+              <form className="wallet-modal__form" onSubmit={withdraw}>
+                <label className="form-field">
+                  <span className="form-field__label">Amount (Rs.)</span>
+                  <input
+                    className="form-control"
+                    inputMode="numeric"
+                    min="500"
+                    onChange={(event) => setWithdrawAmount(event.target.value)}
+                    required
+                    step="500"
+                    type="number"
+                    value={withdrawAmount}
+                  />
+                </label>
+                <button className="button button--primary" disabled={busy} type="submit">
+                  {busy ? "Submitting…" : "Request withdrawal"}
+                </button>
+              </form>
+            </WalletModal>
+          ) : null}
+
+          {showTransferModal ? (
+            <WalletModal
+              onClose={() => setShowTransferModal(false)}
+              title="Transfer to Main wallet"
+            >
+              <p>Minimum Rs. 500, in Rs. 500 increments. No deduction applies.</p>
+              <form className="wallet-modal__form" onSubmit={transfer}>
+                <label className="form-field">
+                  <span className="form-field__label">Amount (Rs.)</span>
+                  <input
+                    className="form-control"
+                    inputMode="numeric"
+                    min="500"
+                    onChange={(event) => setTransferAmount(event.target.value)}
+                    required
+                    step="500"
+                    type="number"
+                    value={transferAmount}
+                  />
+                </label>
+                <button className="button button--primary" disabled={busy} type="submit">
+                  {busy ? "Transferring…" : "Transfer"}
+                </button>
+              </form>
+            </WalletModal>
+          ) : null}
+        </>
+      ) : null}
     </main>
   );
 }
@@ -1024,16 +1725,7 @@ export function AdminQrTopUpsPage() {
           approving.
         </p>
         {loading ? <p role="status">Loading top-up requests…</p> : null}
-        {error ? (
-          <p className="content-message content-message--error" role="alert">
-            {error}
-          </p>
-        ) : null}
-        {message ? (
-          <p className="content-message" role="status">
-            {message}
-          </p>
-        ) : null}
+        <AdminAlert error={error} success={message} />
         <div className="wallet-admin-list">
           {topUps.map((topUp) => (
             <article className="member-package-card" key={topUp.id}>
@@ -1056,6 +1748,7 @@ export function AdminQrTopUpsPage() {
                 className="wallet-proof"
                 alt={`Private payment screenshot for UTR ${topUp.utr}`}
                 imageUrl={topUp.screenshotUrl}
+                onError={setError}
               />
               {topUp.reviewReason ? <p>Review reason: {topUp.reviewReason}</p> : null}
               {topUp.status === "PENDING" ? (
@@ -1105,6 +1798,9 @@ export function AdminPaymentSettingsPage() {
   const [history, setHistory] = useState<CompanyPaymentQrRevision[]>([]);
   const [payeeName, setPayeeName] = useState("");
   const [upiId, setUpiId] = useState("");
+  const [bankName, setBankName] = useState("");
+  const [bankAccountNumber, setBankAccountNumber] = useState("");
+  const [bankIfsc, setBankIfsc] = useState("");
   const [password, setPassword] = useState("");
   const [image, setImage] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState("");
@@ -1179,6 +1875,9 @@ export function AdminPaymentSettingsPage() {
       const body = new FormData();
       body.set("payeeName", payeeName);
       body.set("upiId", upiId);
+      body.set("bankName", bankName);
+      body.set("bankAccountNumber", bankAccountNumber);
+      body.set("bankIfsc", bankIfsc);
       body.set("password", password);
       body.set("qrImage", image);
       await sendWalletRequest("/admin/wallets/company-qr", { method: "POST", body });
@@ -1204,16 +1903,7 @@ export function AdminPaymentSettingsPage() {
         <h1>Payment settings</h1>
         <p>Upload or replace the company Add money QR and confirm the payee details.</p>
         {loading ? <p role="status">Loading payment settings…</p> : null}
-        {error ? (
-          <p className="content-message content-message--error" role="alert">
-            {error}
-          </p>
-        ) : null}
-        {message ? (
-          <p className="content-message" role="status">
-            {message}
-          </p>
-        ) : null}
+        <AdminAlert error={error} success={message} />
 
         <form className="content-upload-form" onSubmit={saveCompanyQr}>
           <label className="form-field">
@@ -1236,6 +1926,34 @@ export function AdminPaymentSettingsPage() {
               onChange={(event) => setUpiId(event.target.value)}
               required
               value={upiId}
+            />
+          </label>
+          <label className="form-field">
+            <span className="form-field__label">Bank name</span>
+            <input
+              className="form-control"
+              maxLength={160}
+              value={bankName}
+              onChange={(event) => setBankName(event.target.value)}
+            />
+          </label>
+          <label className="form-field">
+            <span className="form-field__label">Bank account number</span>
+            <input
+              className="form-control"
+              inputMode="numeric"
+              maxLength={18}
+              value={bankAccountNumber}
+              onChange={(event) => setBankAccountNumber(event.target.value)}
+            />
+          </label>
+          <label className="form-field">
+            <span className="form-field__label">Bank IFSC</span>
+            <input
+              className="form-control"
+              maxLength={11}
+              value={bankIfsc}
+              onChange={(event) => setBankIfsc(event.target.value)}
             />
           </label>
           <label className="form-field">
@@ -1290,6 +2008,7 @@ export function AdminPaymentSettingsPage() {
                   <ProtectedImage
                     imageUrl={revision.imageUrl}
                     alt={`Company QR revision ${revision.id}`}
+                    onError={setError}
                   />
                   <p>
                     <strong>{revision.payeeName}</strong> · {revision.upiId}
@@ -1397,16 +2116,7 @@ export function AdminRefundsPage() {
         <p className="eyebrow">Admin</p>
         <h1>Package refunds</h1>
         {loading ? <p role="status">Loading refunds…</p> : null}
-        {message ? (
-          <p className="content-message" role="status">
-            {message}
-          </p>
-        ) : null}
-        {error ? (
-          <p className="content-message content-message--error" role="alert">
-            {error}
-          </p>
-        ) : null}
+        <AdminAlert error={error} success={message} />
         <div className="wallet-admin-list">
           {refunds.map((refund) => (
             <article className="member-package-card" key={refund.id}>

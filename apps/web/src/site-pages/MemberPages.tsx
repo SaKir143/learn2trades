@@ -25,8 +25,9 @@ type MemberProfile = {
     pricePaise: number;
     activatedAt: string;
     package: { level: number; name: string };
-    invoices: Array<{ invoiceNo: string; amountPaise: number; issuedAt: string }>;
+    invoices: Array<{ id: string; invoiceNo: string; amountPaise: number; issuedAt: string }>;
     creditNotes: Array<{
+      id: string;
       creditNoteNo: string;
       amountPaise: number;
       feePaise: number;
@@ -66,6 +67,8 @@ type KycProfile = {
   accountHolderName: string;
   accountNumber: string;
   ifsc: string;
+  upiNumber: string;
+  upiId: string;
   updatedAt: string;
 };
 type KycResult = { profile: KycProfile | null };
@@ -129,6 +132,10 @@ function isKycResult(value: unknown): value is KycResult {
     typeof value.profile.accountNumber === "string" &&
     "ifsc" in value.profile &&
     typeof value.profile.ifsc === "string" &&
+    "upiNumber" in value.profile &&
+    typeof value.profile.upiNumber === "string" &&
+    "upiId" in value.profile &&
+    typeof value.profile.upiId === "string" &&
     "updatedAt" in value.profile &&
     typeof value.profile.updatedAt === "string"
   );
@@ -517,8 +524,8 @@ export function MemberProfilePage() {
             <article className="member-purchase" key={purchase.id}>
               <div><h3>{purchase.package.name}</h3><time dateTime={purchase.activatedAt}>{dateLabel(purchase.activatedAt)}</time></div><strong>{formatPaise(purchase.pricePaise)}</strong>
               <div className="member-document-links">
-                {purchase.invoices.map((invoice) => <span key={invoice.invoiceNo}>Invoice {invoice.invoiceNo} · {formatPaise(invoice.amountPaise)}</span>)}
-                {purchase.creditNotes.map((note) => <span key={note.creditNoteNo}>Credit note {note.creditNoteNo} · net {formatPaise(note.amountPaise)} · fee {formatPaise(note.feePaise)}</span>)}
+                {purchase.invoices.map((invoice) => <a key={invoice.invoiceNo} href={`${apiBase()}/member/documents/invoices/${invoice.id}/pdf`} target="_blank" rel="noreferrer">Invoice {invoice.invoiceNo} · {formatPaise(invoice.amountPaise)} · PDF</a>)}
+                {purchase.creditNotes.map((note) => <a key={note.creditNoteNo} href={`${apiBase()}/member/documents/credit-notes/${note.id}/pdf`} target="_blank" rel="noreferrer">Credit note {note.creditNoteNo} · net {formatPaise(note.amountPaise)} · fee {formatPaise(note.feePaise)} · PDF</a>)}
               </div>
             </article>
           ))}
@@ -583,6 +590,8 @@ export function MemberKycPage() {
           accountHolderName: form.get("accountHolderName"),
           accountNumber: form.get("accountNumber"),
           ifsc: form.get("ifsc"),
+          upiNumber: form.get("upiNumber"),
+          upiId: form.get("upiId"),
         }),
       });
       const body: unknown = await response.json().catch(() => ({}));
@@ -614,6 +623,8 @@ export function MemberKycPage() {
                 <div><dt>Account holder</dt><dd>{profile.accountHolderName}</dd></div>
                 <div><dt>Account number</dt><dd>{profile.accountNumber}</dd></div>
                 <div><dt>IFSC</dt><dd>{profile.ifsc}</dd></div>
+                <div><dt>UPI number</dt><dd>{profile.upiNumber || "Not set"}</dd></div>
+                <div><dt>UPI ID</dt><dd>{profile.upiId || "Not set"}</dd></div>
               </dl>
               <p>Updated {dateLabel(profile.updatedAt)}</p>
             </section>
@@ -623,6 +634,8 @@ export function MemberKycPage() {
             <label>Account holder name<input name="accountHolderName" autoComplete="name" maxLength={120} required /></label>
             <label>Bank account number<input name="accountNumber" inputMode="numeric" autoComplete="off" maxLength={18} required /></label>
             <label>IFSC code<input name="ifsc" autoComplete="off" maxLength={11} placeholder="ABCD0123456" required /></label>
+            <label>UPI number<input name="upiNumber" inputMode="numeric" maxLength={15} /></label>
+            <label>UPI ID<input name="upiId" maxLength={255} /></label>
             {message && <p className="member-feedback" role="status">{message}</p>}
             <button className="member-button member-button--primary" disabled={saving}>{saving ? "Saving…" : profile ? "Replace KYC details" : "Save KYC details"}</button>
           </form>

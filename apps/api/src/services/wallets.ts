@@ -16,9 +16,9 @@ import { prisma } from "../lib/prisma.js";
 import { withTransaction } from "../lib/transaction.js";
 import { awardActivationBonus, REFERRAL_BONUS_TYPES } from "./wallet-bonus.js";
 import { processMatrixPlacements } from "./matrix.js";
+import { decryptKycDetails } from "./kyc.js";
 
 const MAX_PAISA = 4_294_967_295;
-const MIN_WITHDRAWAL_PAISE = 50_000;
 export const MAX_TOPUP_SCREENSHOT_BYTES = 10 * 1024 * 1024;
 export const MAX_COMPANY_QR_BYTES = 2 * 1024 * 1024;
 
@@ -48,6 +48,47 @@ export interface UploadedScreenshot {
 }
 
 export type UploadedCompanyQr = UploadedScreenshot;
+
+function walletConfigValue(name: string, fallback: number) {
+  const value = Number(process.env[name] ?? fallback);
+  return Number.isFinite(value) && value >= 0 ? value : fallback;
+}
+
+function withdrawalMinimumPaise() {
+  return walletConfigValue("WITHDRAWAL_MINIMUM_PAISE", 50_000);
+}
+
+function withdrawalStepPaise() {
+  return walletConfigValue("WITHDRAWAL_STEP_PAISE", 50_000);
+}
+
+function withdrawalDeductionPercent() {
+  return walletConfigValue("WITHDRAWAL_DEDUCTION_PERCENT", 5);
+}
+
+export function percentagePaise(amountPaise: number, percent: number) {
+  if (!Number.isSafeInteger(amountPaise) || amountPaise < 0) {
+    throw new WalletError(400, "Enter a valid amount in paise");
+  }
+  if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
+    throw new WalletError(400, "Invalid percentage configuration");
+  }
+  return Math.floor((amountPaise * percent + 50) / 100);
+}
+
+export function validateTransferOrWithdrawalAmount(amountPaise: number) {
+  if (!Number.isSafeInteger(amountPaise) || amountPaise > MAX_PAISA) {
+    throw new WalletError(400, "Enter a valid amount in paise");
+  }
+  const minimum = withdrawalMinimumPaise();
+  const step = withdrawalStepPaise();
+  if (amountPaise < minimum) {
+    throw new WalletError(400, `The minimum amount is Rs. ${minimum / 100}`);
+  }
+  if (amountPaise % step !== 0) {
+    throw new WalletError(400, `Amount must be a multiple of Rs. ${step / 100}`);
+  }
+}
 
 function isDuplicate(error: unknown) {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
@@ -210,11 +251,13 @@ async function releasePendingBonusEntry(
     transaction,
     Prisma.sql`SELECT id FROM wallets WHERE id = ${wallet.id} FOR UPDATE`,
   );
-  await changeWalletBalance(transaction, wallet.id, WalletDirection.CREDIT, entry.amountPaise);
+  const creditPaise =
+    entry.netPaise > 0 ? entry.netPaise : entry.amountPaise;
+  await changeWalletBalance(transaction, wallet.id, WalletDirection.CREDIT, creditPaise);
   await writeWalletEntry(transaction, {
     walletId: wallet.id,
     direction: WalletDirection.CREDIT,
-    amountPaise: entry.amountPaise,
+    amountPaise: creditPaise,
     type: "REFERRAL_BONUS",
     referenceType: "ledger_entry",
     referenceId: entry.id,
@@ -309,6 +352,9 @@ export async function getWalletSummary(userId: string) {
           id: true,
           type: true,
           amountPaise: true,
+          grossPaise: true,
+          feePaise: true,
+          netPaise: true,
           status: true,
           availableAt: true,
           createdAt: true,
@@ -330,6 +376,9 @@ export async function getWalletSummary(userId: string) {
       id: entry.id,
       type: entry.type,
       amountPaise: entry.amountPaise,
+      grossPaise: entry.grossPaise || entry.amountPaise,
+      feePaise: entry.feePaise,
+      netPaise: entry.netPaise || (entry.status === LedgerEntryStatus.WASHED_OUT || entry.status === LedgerEntryStatus.CANCELLED ? 0 : entry.amountPaise),
       status: entry.status,
       availableAt: entry.availableAt,
       createdAt: entry.createdAt,
@@ -525,6 +574,9 @@ export async function getCurrentCompanyPaymentQr() {
     id: current.id,
     payeeName: current.payeeName,
     upiId: current.upiId,
+    bankName: current.bankName,
+    bankAccountNumber: current.bankAccountNumber,
+    bankIfsc: current.bankIfsc,
     contentType: current.contentType,
     createdAt: current.createdAt,
     imageUrl: "/wallets/company-qr/image",
@@ -541,6 +593,9 @@ export async function listCompanyPaymentQrHistory() {
     id: revision.id,
     payeeName: revision.payeeName,
     upiId: revision.upiId,
+    bankName: revision.bankName,
+    bankAccountNumber: revision.bankAccountNumber,
+    bankIfsc: revision.bankIfsc,
     contentType: revision.contentType,
     createdAt: revision.createdAt,
     changedBy: revision.changedByAdmin,
@@ -567,6 +622,9 @@ export async function updateCompanyPaymentQr(input: {
   password: string;
   payeeName: string;
   upiId: string;
+  bankName: string;
+  bankAccountNumber: string;
+  bankIfsc: string;
   image: UploadedCompanyQr;
 }) {
   const admin = await prisma.admin.findUnique({
@@ -578,8 +636,18 @@ export async function updateCompanyPaymentQr(input: {
   }
   const payeeName = input.payeeName.trim();
   const upiId = input.upiId.trim();
-  if (!payeeName || payeeName.length > 160 || !upiId || upiId.length > 255) {
-    throw new WalletError(400, "Enter a valid payee name and UPI ID");
+  const bankName = input.bankName?.trim() ?? "";
+  const bankAccountNumber = input.bankAccountNumber?.trim() ?? "";
+  const bankIfsc = input.bankIfsc?.trim().toUpperCase() ?? "";
+  if (
+    !payeeName ||
+    payeeName.length > 160 ||
+    !upiId ||
+    upiId.length > 255 ||
+    (bankAccountNumber && !/^[0-9]{9,18}$/.test(bankAccountNumber)) ||
+    (bankIfsc && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(bankIfsc))
+  ) {
+    throw new WalletError(400, "Enter valid deposit payment details");
   }
 
   const { imageKey, contentType } = await storeCompanyQrImage(input.image);
@@ -591,6 +659,9 @@ export async function updateCompanyPaymentQr(input: {
           contentType,
           payeeName,
           upiId,
+          bankName,
+          bankAccountNumber,
+          bankIfsc,
           changedByAdminId: input.adminId,
         },
       });
@@ -600,7 +671,7 @@ export async function updateCompanyPaymentQr(input: {
           action: "company_payment_qr.replaced",
           entityType: "company_payment_qr",
           entityId: String(created.id),
-          metadata: { payeeName, upiId, contentType, imageKey },
+          metadata: { payeeName, upiId, bankName, bankAccountNumber, bankIfsc, contentType, imageKey },
         },
       });
       return created;
@@ -701,8 +772,8 @@ export async function submitQrTopUp(input: {
   ) {
     throw new WalletError(400, "Enter a valid amount in paise");
   }
-  if (!/^\d{12}$/.test(input.utr)) {
-    throw new WalletError(400, "UTR must contain exactly 12 digits");
+  if (!/^[A-Za-z0-9]{12,22}$/.test(input.utr)) {
+    throw new WalletError(400, "Payment reference must contain 12 to 22 letters or digits");
   }
   const configuredQr = await prisma.companyPaymentQr.findFirst({
     select: { id: true },
@@ -838,9 +909,7 @@ export async function rejectQrTopUp(topUpId: string, adminId: string, reason: st
 }
 
 export async function transferWithdrawToMain(userId: string, amountPaise: number, key: string) {
-  if (!Number.isSafeInteger(amountPaise) || amountPaise < 1 || amountPaise > MAX_PAISA) {
-    throw new WalletError(400, "Enter a valid amount in paise");
-  }
+  validateTransferOrWithdrawalAmount(amountPaise);
   return withTransaction(prisma, async (transaction) => {
     const withdraw = await ensureWallet(transaction, userId, WalletType.WITHDRAW);
     const main = await ensureWallet(transaction, userId, WalletType.MAIN);
@@ -911,14 +980,33 @@ export async function transferWithdrawToMain(userId: string, amountPaise: number
 }
 
 export async function requestWithdrawal(userId: string, amountPaise: number, key: string) {
-  if (
-    !Number.isSafeInteger(amountPaise) ||
-    amountPaise < MIN_WITHDRAWAL_PAISE ||
-    amountPaise > MAX_PAISA
-  ) {
-    throw new WalletError(400, "Withdrawal requests must be at least Rs. 500");
-  }
+  validateTransferOrWithdrawalAmount(amountPaise);
   return withTransaction(prisma, async (transaction) => {
+    const kyc = await transaction.kycProfile.findUnique({
+      where: { userId },
+      select: {
+        panCiphertext: true,
+        bankDataCiphertext: true,
+        encryptionKeyVersion: true,
+      },
+    });
+    if (!kyc) throw new WalletError(400, "Save bank and UPI details before requesting withdrawal");
+    let details;
+    try {
+      details = decryptKycDetails(kyc);
+    } catch {
+      throw new WalletError(400, "Save valid bank and UPI details before requesting withdrawal");
+    }
+    if (
+      !details.accountHolderName ||
+      !details.accountNumber ||
+      !details.ifsc ||
+      (!details.upiNumber && !details.upiId)
+    ) {
+      throw new WalletError(400, "Bank and UPI details are required for withdrawal");
+    }
+    const deductionPaise = percentagePaise(amountPaise, withdrawalDeductionPercent());
+    const netPaise = amountPaise - deductionPaise;
     const wallet = await ensureWallet(transaction, userId, WalletType.WITHDRAW);
     await lockRows(
       transaction,
@@ -937,7 +1025,19 @@ export async function requestWithdrawal(userId: string, amountPaise: number, key
 
     await changeWalletBalance(transaction, wallet.id, WalletDirection.DEBIT, amountPaise);
     const request = await transaction.withdrawalRequest.create({
-      data: { userId, amountPaise, idempotencyKey },
+      data: {
+        userId,
+        amountPaise,
+        deductionPaise,
+        netPaise,
+        holderName: details.accountHolderName,
+        bankName: "",
+        accountNumber: details.accountNumber,
+        ifsc: details.ifsc,
+        upiNumber: details.upiNumber || null,
+        upiId: details.upiId || null,
+        idempotencyKey,
+      },
     });
     await writeWalletEntry(transaction, {
       walletId: wallet.id,
@@ -952,10 +1052,326 @@ export async function requestWithdrawal(userId: string, amountPaise: number, key
   });
 }
 
+export async function listAdminWithdrawals() {
+  return prisma.withdrawalRequest.findMany({
+    orderBy: [{ status: "asc" }, { createdAt: "desc" }],
+    include: {
+      user: { select: { userId: true, fullName: true, mobile: true } },
+    },
+  });
+}
+
+export async function acceptWithdrawal(
+  withdrawalId: string,
+  adminId: string,
+  input: { paymentMode: "Bank" | "UPI Number" | "UPI ID"; adjustPaise?: number; remarks?: string },
+) {
+  if (!["Bank", "UPI Number", "UPI ID"].includes(input.paymentMode)) {
+    throw new WalletError(400, "Invalid payment mode");
+  }
+  const adjustPaise = input.adjustPaise ?? 0;
+  if (!Number.isSafeInteger(adjustPaise) || adjustPaise < 0) {
+    throw new WalletError(400, "Adjustment cannot be negative");
+  }
+  if (adjustPaise > 0 && !input.remarks?.trim()) {
+    throw new WalletError(400, "Adjustment remarks are required");
+  }
+  return withTransaction(prisma, async (transaction) => {
+    await lockRows(
+      transaction,
+      Prisma.sql`SELECT id FROM withdrawal_requests WHERE id = ${withdrawalId} FOR UPDATE`,
+    );
+    const withdrawal = await transaction.withdrawalRequest.findUnique({
+      where: { id: withdrawalId },
+    });
+    if (!withdrawal) throw new WalletError(404, "Withdrawal request not found");
+    if (withdrawal.status !== "requested") {
+      throw new WalletError(409, "This withdrawal has already been processed");
+    }
+    const baseNet = withdrawal.netPaise || withdrawal.amountPaise - percentagePaise(withdrawal.amountPaise, withdrawalDeductionPercent());
+    if (adjustPaise > baseNet) {
+      throw new WalletError(400, "Adjustment cannot be above the net amount");
+    }
+    const updated = await transaction.withdrawalRequest.update({
+      where: { id: withdrawal.id },
+      data: {
+        status: "paid",
+        paymentMode: input.paymentMode,
+        adjustPaise,
+        adjustRemarks: adjustPaise > 0 ? input.remarks!.trim() : null,
+        netPaise: baseNet - adjustPaise,
+        acceptedAt: new Date(),
+        remarks: input.remarks?.trim() || null,
+        reviewedByAdminId: adminId,
+      },
+    });
+    await transaction.auditLog.create({
+      data: {
+        actorAdminId: adminId,
+        action: "WITHDRAWAL_ACCEPTED",
+        entityType: "withdrawal_request",
+        entityId: withdrawal.id,
+        metadata: {
+          paymentMode: input.paymentMode,
+          requestedPaise: withdrawal.amountPaise,
+          deductionPaise: withdrawal.deductionPaise,
+          adjustPaise,
+          netPaise: baseNet - adjustPaise,
+        },
+      },
+    });
+    return updated;
+  });
+}
+
+export async function declineWithdrawal(withdrawalId: string, adminId: string, remarks: string) {
+  if (!remarks.trim()) throw new WalletError(400, "Decline remarks are required");
+  return withTransaction(prisma, async (transaction) => {
+    await lockRows(
+      transaction,
+      Prisma.sql`SELECT id FROM withdrawal_requests WHERE id = ${withdrawalId} FOR UPDATE`,
+    );
+    const withdrawal = await transaction.withdrawalRequest.findUnique({
+      where: { id: withdrawalId },
+    });
+    if (!withdrawal) throw new WalletError(404, "Withdrawal request not found");
+    if (withdrawal.status !== "requested") {
+      throw new WalletError(409, "This withdrawal has already been processed");
+    }
+    const wallet = await ensureWallet(transaction, withdrawal.userId, WalletType.WITHDRAW);
+    await lockRows(
+      transaction,
+      Prisma.sql`SELECT id FROM wallets WHERE id = ${wallet.id} FOR UPDATE`,
+    );
+    await changeWalletBalance(transaction, wallet.id, WalletDirection.CREDIT, withdrawal.amountPaise);
+    await writeWalletEntry(transaction, {
+      walletId: wallet.id,
+      direction: WalletDirection.CREDIT,
+      amountPaise: withdrawal.amountPaise,
+      type: "WITHDRAWAL_DECLINED_RETURN",
+      referenceType: "withdrawal_request",
+      referenceId: withdrawal.id,
+      idempotencyKey: `withdrawal-decline-return:${withdrawal.id}`,
+    });
+    const updated = await transaction.withdrawalRequest.update({
+      where: { id: withdrawal.id },
+      data: {
+        status: "declined",
+        declinedAt: new Date(),
+        remarks: remarks.trim(),
+        reviewedByAdminId: adminId,
+      },
+    });
+    await transaction.auditLog.create({
+      data: {
+        actorAdminId: adminId,
+        action: "WITHDRAWAL_DECLINED",
+        entityType: "withdrawal_request",
+        entityId: withdrawal.id,
+        metadata: { remarks: remarks.trim(), returnedPaise: withdrawal.amountPaise },
+      },
+    });
+    return updated;
+  });
+}
+
+export async function getAdminDashboard() {
+  const [
+    memberCounts,
+    tierCounts,
+    approvedTopUps,
+    paidWithdrawals,
+    pendingWithdrawals,
+    washout,
+    mainBalances,
+    withdrawBalances,
+    refunds,
+    fees,
+  ] = await Promise.all([
+    prisma.user.groupBy({ by: ["status"], _count: { id: true } }),
+    prisma.user.groupBy({ by: ["level"], _count: { id: true } }),
+    prisma.qrTopUp.aggregate({ where: { status: QrTopUpStatus.APPROVED }, _sum: { amountPaise: true } }),
+    prisma.withdrawalRequest.aggregate({ where: { status: "paid" }, _sum: { netPaise: true } }),
+    prisma.withdrawalRequest.aggregate({ where: { status: "requested" }, _sum: { amountPaise: true } }),
+    prisma.ledgerEntry.aggregate({ where: { status: LedgerEntryStatus.WASHED_OUT }, _sum: { amountPaise: true } }),
+    prisma.wallet.aggregate({ where: { type: WalletType.MAIN }, _sum: { balancePaise: true } }),
+    prisma.wallet.aggregate({ where: { type: WalletType.WITHDRAW }, _sum: { balancePaise: true } }),
+    prisma.ledgerEntry.aggregate({ where: { type: "PACKAGE_REFUND" }, _sum: { amountPaise: true } }),
+    prisma.ledgerEntry.aggregate({ where: { feePaise: { gt: 0 } }, _sum: { feePaise: true } }),
+  ]);
+  const total = memberCounts.reduce((sum, row) => sum + row._count.id, 0);
+  const active = memberCounts.find((row) => row.status === UserStatus.ACTIVE)?._count.id ?? 0;
+  const inactive = memberCounts.find((row) => row.status === UserStatus.INACTIVE)?._count.id ?? 0;
+  const tierCount = (level: number) => tierCounts.find((row) => row.level === level)?._count.id ?? 0;
+  const approvedTopUpPaise = approvedTopUps._sum.amountPaise ?? 0;
+  const adminActivationPaise = await prisma.order.aggregate({
+    where: { status: "paid", payerId: null },
+    _sum: { pricePaise: true },
+  });
+  const inwardPaise = approvedTopUpPaise + (adminActivationPaise._sum.pricePaise ?? 0);
+  const paidWithdrawalPaise = paidWithdrawals._sum.netPaise ?? 0;
+  return {
+    members: { total, active, inactive },
+    tiers: { tier1: tierCount(1), tier2: tierCount(2), tier3: tierCount(3), tier4: tierCount(4) },
+    money: {
+      inwardPaise,
+      paidWithdrawalPaise,
+      pendingWithdrawalPaise: pendingWithdrawals._sum.amountPaise ?? 0,
+      balancePaise: inwardPaise - paidWithdrawalPaise,
+      washoutPaise: washout._sum.amountPaise ?? 0,
+      mainBalancePaise: mainBalances._sum.balancePaise ?? 0,
+      withdrawBalancePaise: withdrawBalances._sum.balancePaise ?? 0,
+      refundsCreditedPaise: refunds._sum.amountPaise ?? 0,
+      bonusFeeCollectedPaise: fees._sum.feePaise ?? 0,
+      withdrawalDeductionPaise: await prisma.withdrawalRequest.aggregate({
+        where: { status: "paid" },
+        _sum: { deductionPaise: true },
+      }).then((value) => value._sum.deductionPaise ?? 0),
+    },
+  };
+}
+
+export async function adminActivatePackage(
+  adminId: string,
+  recipientUserId: string,
+  paymentReference: string,
+  remarks: string,
+  password: string,
+  idempotencyToken: string,
+) {
+  const admin = await prisma.admin.findUnique({
+    where: { id: adminId },
+    select: { passwordHash: true },
+  });
+  if (!admin || !(await argon2.verify(admin.passwordHash, password))) {
+    throw new WalletError(401, "Admin password confirmation failed");
+  }
+  if (!/^[A-Za-z0-9]{12,22}$/.test(paymentReference.trim())) {
+    throw new WalletError(400, "Payment reference must contain 12 to 22 letters or digits");
+  }
+  if (!remarks.trim()) throw new WalletError(400, "Remarks are required");
+  const activationKey = `admin-activation:${idempotencyToken}`;
+  const activation = await withTransaction(prisma, async (transaction) => {
+    const recipient = await transaction.user.findUnique({
+      where: { userId: recipientUserId },
+      select: { id: true, userId: true, fullName: true, level: true, sponsorId: true },
+    });
+    if (!recipient) throw new WalletError(404, "Member not found");
+    await lockRows(
+      transaction,
+      Prisma.sql`SELECT id FROM users WHERE id = ${recipient.id} FOR UPDATE`,
+    );
+    const locked = await transaction.user.findUnique({
+      where: { id: recipient.id },
+      select: { id: true, userId: true, fullName: true, level: true, sponsorId: true },
+    });
+    if (!locked) throw new WalletError(404, "Member not found");
+    const openRefund = await transaction.refund.findFirst({
+      where: { openUserId: locked.id, status: "requested" },
+      select: { id: true },
+    });
+    if (openRefund) throw new WalletError(409, "A package refund request is pending for this member");
+
+    const prior = await transaction.order.findUnique({
+      where: { activationKey },
+      select: { id: true, userId: true, package: { select: { level: true, name: true } }, pricePaise: true },
+    });
+    if (prior) {
+      if (prior.userId !== locked.id) {
+        throw new WalletError(409, "Idempotency key was already used for a different activation");
+      }
+      return {
+        orderId: prior.id,
+        recipientUserId: locked.userId,
+        package: prior.package,
+        pricePaise: prior.pricePaise,
+        replayed: true,
+      };
+    }
+    const nextPackage = await transaction.package.findUnique({
+      where: { level: locked.level + 1 },
+    });
+    if (!nextPackage) throw new WalletError(409, "This member has no further package to activate");
+
+    const now = new Date();
+    const starterRefund = nextPackage.level === 1;
+    const orderId = randomUUID().replaceAll("-", "").slice(0, 30);
+    const order = await transaction.order.create({
+      data: {
+        id: orderId,
+        userId: locked.id,
+        packageId: nextPackage.id,
+        pricePaise: nextPackage.pricePaise,
+        refundFeePaise: starterRefund ? nextPackage.refundFeePaise : 0,
+        gstRate: nextPackage.gstRate,
+        status: "paid",
+        activationKey,
+        activatedAt: now,
+        refundEligibleUntil: starterRefund ? new Date(now.getTime() + 24 * 60 * 60 * 1000) : null,
+        refundClosedAt: starterRefund ? null : now,
+      },
+    });
+    await transaction.payment.create({
+      data: {
+        orderId: order.id,
+        gateway: "admin_manual",
+        gatewayReference: paymentReference.trim(),
+        amountPaise: nextPackage.pricePaise,
+        status: "captured",
+        capturedAt: now,
+      },
+    });
+    if (locked.level > 0) {
+      const previousOrders = await transaction.order.findMany({
+        where: { userId: locked.id, refundClosedAt: null },
+        select: { id: true },
+        orderBy: { activatedAt: "asc" },
+      });
+      for (const previous of previousOrders) {
+        await transaction.order.update({ where: { id: previous.id }, data: { refundClosedAt: now } });
+        await releasePendingBonusesForOrder(transaction, previous.id);
+      }
+    }
+    await transaction.user.update({
+      where: { id: locked.id },
+      data: { level: nextPackage.level, status: UserStatus.ACTIVE },
+    });
+    await awardActivationBonus(transaction, { recipientSponsorId: locked.sponsorId, orderId: order.id });
+    if (!starterRefund) {
+      await releasePendingBonusesForOrder(transaction, order.id, { releaseImmediately: true });
+    }
+    await transaction.job.create({
+      data: {
+        type: "invoice.generate",
+        payload: { orderId: order.id, recipientId: locked.id, paymentReference: paymentReference.trim() },
+        uniqueKey: `invoice:generate:${order.id}`,
+      },
+    });
+    await transaction.auditLog.create({
+      data: {
+        actorAdminId: adminId,
+        action: "MEMBER_ACTIVATED",
+        entityType: "order",
+        entityId: order.id,
+        metadata: { recipientUserId: locked.userId, paymentReference: paymentReference.trim(), remarks: remarks.trim() },
+      },
+    });
+    return {
+      orderId: order.id,
+      recipientUserId: locked.userId,
+      package: { level: nextPackage.level, name: nextPackage.name },
+      pricePaise: nextPackage.pricePaise,
+      replayed: false,
+    };
+  });
+  await processMatrixPlacements();
+  return activation;
+}
+
 export async function findActivationTarget(userId: string) {
   const target = await prisma.user.findUnique({
     where: { userId },
-    select: { id: true, userId: true, fullName: true, level: true },
+    select: { id: true, userId: true, fullName: true, level: true, status: true },
   });
   if (!target) throw new WalletError(404, "Member not found");
   const nextPackage = await prisma.package.findUnique({
@@ -973,6 +1389,7 @@ export async function findActivationTarget(userId: string) {
     userId: target.userId,
     fullName: target.fullName,
     currentLevel: target.level,
+    status: target.status,
     nextPackage: { ...nextPackage, gstRate: Number(nextPackage.gstRate) },
   };
 }

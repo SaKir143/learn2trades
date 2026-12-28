@@ -162,6 +162,10 @@ authRouter.post("/login", requireCsrf, loginRateLimit, async (request, response,
         sendApiError(response, 401, "Invalid login ID or password");
         return;
       }
+      if (user.blockedAt) {
+        sendApiError(response, 403, "Member account is blocked");
+        return;
+      }
       if (user.mustChangePassword) {
         const challenge = jwt.sign(
           { sub: user.id, role: "member", purpose: "password_change" },
