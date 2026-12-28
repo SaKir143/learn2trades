@@ -6,8 +6,8 @@ import { landingContent } from "../content/landing";
 
 function PageShell({ eyebrow, title, detail }: { eyebrow: string; title: string; detail: string }) {
   return (
-    <main className="account-page section-shell">
-      <div className="account-card">
+    <main className="account-page section-shell auth-page">
+      <div className="account-card auth-card">
         <p className="eyebrow">{eyebrow}</p>
         <h1>{title}</h1>
         <p>{detail}</p>
@@ -205,7 +205,7 @@ export function LoginPage() {
 function LoginAndRecoveryPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const resetToken = searchParams.get("reset");
+  const resetToken = searchParams.get("reset") ?? searchParams.get("token");
   const [mode, setMode] = useState<"login" | "forgot" | "totp" | "changePassword" | "reset">(
     resetToken ? "reset" : "login",
   );
@@ -386,8 +386,8 @@ function LoginAndRecoveryPage() {
   }
 
   return (
-    <main className="account-page section-shell">
-      <section className="account-card login-card">
+    <main className="account-page section-shell auth-page">
+      <section className="account-card login-card auth-card">
         <p className="eyebrow">{landingContent.loginLabel}</p>
         <h1>
           {mode === "forgot"
@@ -753,8 +753,8 @@ function ReferralSignupPage({ referralCode }: { referralCode: string }) {
   }
 
   return (
-    <main className="account-page section-shell">
-      <section className="account-card signup-card">
+    <main className="account-page section-shell auth-page">
+      <section className="account-card signup-card auth-card">
         <p className="eyebrow">{landingContent.signupLabel}</p>
         <h1>{landingContent.accountPages.signupTitle}</h1>
         {referral.status === "loading" ? <p role="status">Checking referral link…</p> : null}

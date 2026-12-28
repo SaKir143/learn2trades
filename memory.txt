@@ -3376,3 +3376,409 @@
 ### Pending
 
 - None. No commit or push was made.
+
+## 2026-12-28 — Review HTML dashboard design
+
+### Prompt provided
+
+> Analyse every member dashboard design page in `html/` in a browser at desktop
+> and 390px widths. Produce `docs/dashboard-design-report.md` with page
+> inventory, navigation and flow, design, route/API mapping, gaps, rule
+> conflicts, sample data, and questions. Capture each page at both sizes.
+> Report only; do not change code or files other than the report and memory.
+> Do not commit or push.
+
+### What was built/changed
+
+- Reviewed all 15 static HTML pages in a browser at 1440×1000 and 390×844.
+- Wrote the requested design report, documenting each page's purpose, sections,
+  controls/forms, tables, dialogs, empty states, navigation, visual behavior,
+  route/API correspondence, gaps, rule conflicts, sample data, and open
+  product questions.
+- Captured and verified 30 screenshots (one desktop and one mobile image per
+  page). All screenshots have the requested pixel dimensions.
+- No application code was changed.
+
+### Files changed
+
+- `docs/dashboard-design-report.md`
+- `docs/design-screenshots/` — 30 PNG screenshots
+- `memory.txt`
+
+### Tests carried out and results
+
+- Browser-loaded all 15 pages at both viewport sizes; each returned HTTP 200.
+- Verified all 30 screenshot files exist and have dimensions 1440×1000 or
+  390×844 as named.
+- Confirmed every screenshot link in the report resolves to a file.
+- Report has no trailing whitespace; `git diff --check` passed.
+- Stopped the local preview server and confirmed port 8765 is clear. Removed
+  only task-specific temporary browser profiles.
+- No automated application tests were run because this was a report-only task.
+
+### Decisions
+
+- Kept the work limited to the requested report, screenshot deliverables, and
+  this memory entry. Existing untracked HTML files and unrelated worktree
+  content were left untouched.
+- Recorded unresolved product decisions as questions in the report rather than
+  guessing.
+
+### Pending
+
+- Product-owner answers to the report's navigation, brand/sample-data,
+  bonus-copy, and support-flow questions. No commit or push was made.
+
+## 2026-12-28 — Part 11A member dashboard
+
+### Prompt provided
+
+> Rebuild the member dashboard in Next.js to match the supplied HTML design,
+> connect the screens to real member and wallet data, add a direct-referrals API,
+> preserve the 50% banner, four tier pages and five progress bars, and keep the
+> support chat screen. Do not edit `html/` or change business rules. Test desktop
+> and 390px layouts, data access, and the production build. Do not commit or push.
+
+### What was built/changed
+
+- Added the member-only dashboard route shell and ordered bottom menu: Home,
+  Teams, Dashboard, Wallet, Profile. Implemented the member home with authenticated
+  identity, active-only referral links, owned packages and next upgrade.
+- Added a server-scoped direct-referrals endpoint with name/User ID search and a
+  responsive empty state. Added profile, package/document history, password,
+  help and support screens. Reused the existing wallet flows for top-ups,
+  activation/upgrades, Withdraw-to-Main transfers, withdrawal requests and
+  Starter-only refund requests/status.
+- Added authenticated API handling for self-only profile/history and password
+  changes; password changes verify the current password and revoke sessions.
+- Copied the design's Roboto fonts, SVG icons and promotion art into public
+  assets; corrected font URLs and updated the video watermark to Learn 2 Trades.
+- Added a guarded MariaDB member integration runner that accepts only the local
+  `learn2trades_test` database and runs against a disposable database.
+- Left `html/` unchanged. The prior design report, screenshots, and untracked
+  `html/sign-in.html` / `html/sign-up.html` were preserved.
+
+### Files changed
+
+- `apps/api/package.json`, `apps/api/src/main.ts`
+- `apps/api/src/routes/member.ts`,
+  `apps/api/src/routes/member.integration.spec.ts`,
+  `apps/api/scripts/test-member-mariadb.cjs`
+- `apps/web/app/layout.tsx`, `apps/web/src/App.tsx`,
+  `apps/web/src/site-pages/MemberPages.tsx`,
+  `apps/web/src/site-pages/ContentPages.tsx`,
+  `apps/web/src/styles/tokens.css`,
+  `apps/web/src/styles/member-dashboard.css`
+- `apps/web/public/assets/icons/`, `apps/web/public/assets/images/`,
+  `apps/web/public/fonts/`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Web production build (`npm run build -w @learn2trades/web`): PASS.
+- Web TypeScript check (included in the production build): PASS.
+- API typecheck: PASS.
+- Guarded MariaDB member API suite: PASS, 4/4 tests, including member data
+  isolation, direct-referral search, invoice/credit-note scoping, CSRF, password
+  verification, and session revocation.
+- Browser smoke checks with isolated mocked API responses: all member routes
+  checked at 1440px and 390px; no horizontal overflow or runtime alerts.
+  Verified the five tier progress bars, team empty state, wallet screens, and
+  logout confirmation.
+- `git diff --check`: PASS. Stopped the preview server and verified ports 3000
+  and 4000 are clear. No commit or push was made.
+
+### Decisions
+
+- Kept the requested 50% banner and five repeated `58` progress displays as
+  design-only presentation; no matrix bonus values or calculations were added.
+- Did not show fake support messages. The support screen has an empty state and
+  explicitly reports that chat sending and file uploads are not connected.
+- Displayed issued invoice and credit-note numbers and amounts from the
+  authenticated member's API response; did not invent document-download routes.
+- Used only browser-local mocked responses for visual checks; no mock data was
+  added to the application or test database.
+
+### Pending
+
+- Support messaging, attachment uploads, and Email Us need a configured support
+  service/contact before they can send anything. Invoice/credit-note download
+  links need a document endpoint if downloadable files are required. No commit
+  or push was made.
+
+## Part 11B: Remaining design pages and KYC
+
+### Prompt provided
+
+Implement the remaining member design pages without editing `html/` or changing
+business rules. Show actual referral bonus totals, keep four design-only tier
+pages with five progress bars and inert Continue buttons, add a static support
+screen, restyle authentication pages, and add member-only encrypted/masked KYC.
+Test every page at desktop and 390px, check access controls and production
+builds, stop servers, and do not commit or push.
+
+### What was built/changed
+
+- Added the affiliate dashboard's real pending, released, and washed-out
+  referral bonus totals. The summary includes referral bonus types only and
+  excludes cancelled and matrix bonuses.
+- Added four static tier pages, each with five design-only progress bars and a
+  Continue button that does not navigate. No tier bonus rules or API were added.
+- Added a static support conversation preview, clearly identified as sample
+  content, with no messaging backend.
+- Restyled sign-in, sign-up, password/reset, and help pages; retained sponsor
+  name and confirm password and did not add social login.
+- Added owner-scoped KYC read/write API and a Profile screen for PAN and bank
+  details. Stored values are encrypted with AES-256-GCM and responses expose
+  masked values only. Documented `KYC_ENCRYPTION_KEY` in the API `.env.example`.
+- Added API integration coverage for KYC encryption/masking, access controls,
+  CSRF, and referral bonus totals.
+
+### Files changed
+
+- `apps/api/.env.example`
+- `apps/api/src/config/environment.ts`,
+  `apps/api/src/config/environment.spec.ts`
+- `apps/api/src/routes/member.ts`,
+  `apps/api/src/routes/member.integration.spec.ts`
+- `apps/api/src/services/kyc.ts`
+- `apps/web/src/App.tsx`,
+  `apps/web/src/site-pages/AccountPages.tsx`,
+  `apps/web/src/site-pages/MemberPages.tsx`
+- `apps/web/src/styles/index.css`,
+  `apps/web/src/styles/member-dashboard.css`
+- `memory.txt`
+
+### Tests carried out and results
+
+- API and web typechecks: PASS.
+- Environment Jest tests: PASS, 7/7.
+- Guarded MariaDB member integration tests: PASS, 7/7; the disposable test
+  database was removed by the test runner.
+- API production build: PASS.
+- Web production build: PASS.
+- Production-browser check against the isolated fixture: PASS for 12 member
+  pages and 4 authentication pages at 1440px and 390px. No horizontal overflow
+  or page errors. Verified affiliate card counts, five progress bars on every
+  tier page, inert Continue buttons, signup confirmation field, no social
+  buttons, and KYC save/masking.
+- `git diff --check`: PASS. Stopped the temporary production and mock servers;
+  verified ports 3000 and 4000 are clear. No commit or push was made.
+
+### Decisions
+
+- Referral counts use distinct source-order members. `AVAILABLE` is displayed
+  as released; only Starter, Intern, Explorer, and Mastery referral bonuses
+  contribute to these totals.
+- The KYC encryption key is 32 bytes encoded as 64 hexadecimal characters.
+  No real key was created or committed. Changing the key without migrating
+  stored values will make them unreadable.
+- Tier figures and progress remain design placeholders. The static support
+  transcript is sample content, not a support record.
+
+### Pending
+
+- Tier progress and tier bonus figures are placeholders to finish before
+  launch; no tier bonus logic exists.
+- Support chat, file uploads, and support contact actions need a real service
+  and must replace the sample transcript before launch.
+- Configure and securely manage `KYC_ENCRYPTION_KEY` in each deployment before
+  enabling KYC saves. No commit or push was made.
+
+## Affiliate dashboard metric update
+
+### Prompt provided
+
+Update the Affiliate Dashboard to match the supplied image: show its exact
+package/tier cards and the Total Earned, Total Taken, and Balance metrics; do
+not show Pending, Released, or Washed out totals.
+
+### What was built/changed
+
+- Removed the three bonus-status total cards from the Affiliate Dashboard.
+- Added Total Earned, Total Taken, and Balance, populated from the member's
+  Withdraw wallet transactions and current balance.
+- Total Earned includes released bonuses and accepted package refund credits.
+  Total Taken includes withdrawal requests and transfers to Main.
+- Kept the Starter, Intern, Explorer, Mastery, Builder, Booster, Leader, and
+  Legacy cards in the design order.
+- Extended the member bonus API integration test to verify refund credits,
+  withdrawal/transfer outflows, and the resulting balance arithmetic.
+
+### Files changed
+
+- `apps/api/src/routes/member.ts`
+- `apps/api/src/routes/member.integration.spec.ts`
+- `apps/web/src/site-pages/MemberPages.tsx`
+- `apps/web/src/styles/member-dashboard.css`
+- `memory.txt`
+
+### Tests carried out and results
+
+- API typecheck: PASS.
+- Guarded MariaDB member API suite: PASS, 7/7.
+- Web production build: PASS.
+- `git diff --check`: PASS.
+- No development server was started for this change. No commit or push was
+  made.
+
+### Decisions
+
+- As confirmed, Total Earned includes accepted refund credits so that the
+  account's inflows are reflected in the metric. Total Taken counts withdrawal
+  requests and transfers from Withdraw to Main. Balance displays the live
+  Withdraw-wallet balance.
+- Pending, Released, and Washed out remain API breakdown fields for existing
+  data handling/tests, but are no longer displayed on this page.
+
+### Pending
+
+- None for this dashboard metric change. No commit or push was made.
+
+## Affiliate dashboard tile and menu icon update
+
+### Prompt provided
+
+Reorder the Affiliate Dashboard tiles to match the supplied image and replace
+the Teams and Dashboard bottom-menu icons with the pictured icons.
+
+### What was built/changed
+
+- Ordered the dashboard cards as Starter, Intern, Explorer, Mastery, Builder,
+  Booster, Leader, Legacy, then Total Earned, Total Taken, and Balance.
+- Changed the tier tile label from "Leaders Bonus" to "Leader Bonus" to match
+  the image.
+- Changed the Teams icon to the outlined person icon and the Dashboard icon to
+  the graduation-cap icon.
+
+### Files changed
+
+- `apps/web/src/site-pages/MemberPages.tsx`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Web production build: PASS.
+- `git diff --check`: PASS.
+- No development server was started. No commit or push was made.
+
+### Decisions
+
+- Reused the existing `user.svg` and `acadamic.svg` assets rather than
+  introducing duplicate icons.
+- Kept the existing two-column card layout and changed section order so all
+  eight bonus tiles precede the three totals as pictured.
+
+### Pending
+
+- None for this layout and icon change. No commit or push was made.
+
+## Wallet page design refresh
+
+### Prompt provided
+
+Restyle the member Wallet page to match `html/wallet.html` first; the user will
+provide follow-up adjustments after reviewing the design.
+
+### What was built/changed
+
+- Replaced the old Wallets title and plain balance cards with a centered Wallet
+  header and two gradient Main Wallet / Withdraw Wallet cards matching the HTML
+  reference: live balances, Available Balance, View Details links, and
+  "What you can do" lists.
+- Kept existing top-up, activation, transfer, withdrawal-request, Starter
+  refund, and transaction-history behavior below the balance cards.
+- Added View Details anchors to separate Main and Withdraw wallet history.
+- Used "Request Withdrawal" rather than bank-transfer wording to preserve the
+  project requirement that the site does not promise or process bank payouts.
+- Applied the reference's purple card, badge, glow, divider, and action-list
+  styling, including responsive spacing.
+
+### Files changed
+
+- `apps/web/src/site-pages/WalletPages.tsx`
+- `apps/web/src/styles/member-dashboard.css`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Web production build: PASS.
+- `git diff --check`: PASS.
+- No development server was started for this change. No commit or push was
+  made.
+
+### Decisions
+
+- The HTML's two-balance-card visual layout is applied at the top; existing
+  functional forms and histories remain below it.
+- The reference's "Transfer To Bank Account" bullet was adapted to
+  "Request Withdrawal" because bank payout processing is explicitly out of
+  scope.
+
+### Pending
+
+- Await the user's design feedback before further wallet-page adjustments.
+- No commit or push was made.
+
+## Full Jest and MariaDB verification
+
+### Prompt provided
+
+Run the full Jest suite, all requested MariaDB integration suites with their
+gates enabled and no tests skipped, and the production build. Explain why Part
+11B reported seven Jest tests. Fix failures, stop dev servers, update this log,
+and do not commit or push.
+
+### What was built/changed
+
+- Fixed a fragile registration integration assertion: it now verifies the
+  root email count increases by one instead of assuming the test database
+  started with exactly one matching account.
+- Stopped the identified Learn 2 Trades web and API processes after Prisma
+  client generation failed because the Windows query-engine DLL was locked.
+
+### Files changed
+
+- `apps/api/src/services/registration.integration.spec.ts`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Standard full `npm test`: PASS, 14 suites and 64 tests passed; the default
+  run reported eight integration suites / 60 tests skipped because their
+  `RUN_MARIADB_*` guards default to disabled.
+- Jest non-integration suite with integration spec paths excluded: PASS,
+  14/14 suites and 64/64 tests, zero skipped.
+- MariaDB authentication: PASS, 13/13.
+- MariaDB content (unit and integration files): PASS, 6/6.
+- MariaDB library: PASS, 5/5.
+- MariaDB wallet/refund: PASS, 34/34.
+- MariaDB matrix: PASS, 3/3; its sample data was created and cleaned up.
+- MariaDB member API: PASS, 7/7.
+- MariaDB registration: initially failed due to the fixed baseline-count
+  assumption; after the test fix, PASS, 1/1.
+- MariaDB transaction concurrency: PASS, 1/1.
+- Complete production build (`npm run build`): PASS after stopping the
+  processes that held the Prisma DLL.
+- `git diff --check`: PASS. Ports 3000, 4000, and 8765 are clear. No commit or
+  push was made.
+
+### Decisions
+
+- Part 11B reported seven tests because it ran the targeted guarded
+  `member.integration.spec.ts` suite, which contains seven tests; it did not
+  run the repository-wide Jest suite.
+- Database integration suites are guarded in the default Jest run. Each
+  guard-enabled suite was executed through its database-aware script or with
+  its explicit `RUN_MARIADB_*` flag; every such run completed with zero
+  skipped tests.
+- Kept the auth/content/library/registration/concurrency tests on the guarded
+  local test database and the wallet/matrix/member runners on their disposable
+  test databases. No `.env` values were exposed.
+
+### Pending
+
+- None for the requested test run. The ordinary `npm test` command still
+  displays integration skips unless its guarded suites are enabled; all
+  guarded suites were run separately for this verification. No commit or push
+  was made.

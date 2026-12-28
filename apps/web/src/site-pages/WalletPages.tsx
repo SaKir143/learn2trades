@@ -216,6 +216,48 @@ function formatPaise(amount: number) {
   })}`;
 }
 
+function formatWalletBalance(amountPaise: number) {
+  return `₹ ${(amountPaise / 100).toLocaleString("en-IN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+function WalletBalanceCard({
+  name,
+  balancePaise,
+  detailsHref,
+  actions,
+}: {
+  name: string;
+  balancePaise: number;
+  detailsHref: string;
+  actions: string[];
+}) {
+  return (
+    <article className="member-wallet-balance-card">
+      <span className="member-wallet-glow member-wallet-glow--top" aria-hidden="true" />
+      <span className="member-wallet-glow member-wallet-glow--bottom" aria-hidden="true" />
+      <div className="member-wallet-balance-card__content">
+        <span className="member-wallet-badge">
+          <span aria-hidden="true" />
+          {name}
+        </span>
+        <h2>{formatWalletBalance(balancePaise)}</h2>
+        <div className="member-wallet-balance-details">
+          <h3>Available Balance</h3>
+          <a href={detailsHref}>View Details</a>
+        </div>
+        <hr />
+        <h3 className="member-wallet-actions-title">What you can do</h3>
+        <ul className="member-wallet-actions-list">
+          {actions.map((action) => <li key={action}>• {action}</li>)}
+        </ul>
+      </div>
+    </article>
+  );
+}
+
 async function sendWalletRequest(path: string, options: RequestInit = {}) {
   const csrfToken = await fetchCsrf();
   const response = await fetch(`${apiBase()}${path}`, {
@@ -464,45 +506,43 @@ export function MemberWalletPage() {
   }
 
   return (
-    <main className="account-page section-shell content-page">
-      <section className="account-card content-card">
-        <p className="eyebrow">Member wallet</p>
-        <h1>Wallets</h1>
-        <p>
-          Main pays for packages. Withdraw holds available bonuses and can be requested for
-          withdrawal or transferred to your own Main wallet.
-        </p>
-        {loading ? <p role="status">Loading wallets…</p> : null}
+    <main className="member-page member-wallet-page">
+      <header className="member-page-header">
+        <Link to="/dashboard" aria-label="Go back" className="member-back-button">
+          <img src="/assets/icons/arrow-left.svg" alt="" />
+        </Link>
+        <h1>Wallet</h1>
+        <span className="member-header-spacer" aria-hidden="true" />
+      </header>
+      {loading ? <p className="member-wallet-notice" role="status">Loading wallets…</p> : null}
         {error ? (
-          <p className="content-message content-message--error" role="alert">
+          <p className="member-wallet-notice member-wallet-notice--error" role="alert">
             {error}
           </p>
         ) : null}
         {message ? (
-          <p className="content-message" role="status">
+          <p className="member-wallet-notice" role="status">
             {message}
           </p>
         ) : null}
         {summary ? (
           <>
-            <div className="member-package-grid">
-              <article className="member-package-card">
-                <p className="eyebrow">Main wallet</p>
-                <h2>{formatPaise(summary.wallets.main.balancePaise)}</h2>
-                <p>QR top-ups and transfers from your Withdraw wallet. Package purchases only.</p>
-              </article>
-              <article className="member-package-card">
-                <p className="eyebrow">Withdraw wallet</p>
-                <h2>{formatPaise(summary.wallets.withdraw.balancePaise)}</h2>
-                <p>
-                  Available bonuses: {formatPaise(summary.availableBonusPaise)}. Pending bonuses:{" "}
-                  {formatPaise(summary.pendingBonusPaise)}; pending funds cannot be spent or
-                  withdrawn.
-                </p>
-              </article>
+            <div className="member-wallet-balance-list">
+              <WalletBalanceCard
+                name="Main Wallet"
+                balancePaise={summary.wallets.main.balancePaise}
+                detailsHref="#main-wallet-details"
+                actions={["Add Funds", "Self Upgrade", "Team Member Activation & Upgrade"]}
+              />
+              <WalletBalanceCard
+                name="Withdraw Wallet"
+                balancePaise={summary.wallets.withdraw.balancePaise}
+                detailsHref="#withdraw-wallet-details"
+                actions={["Request Withdrawal", "Transfer To Main Wallet"]}
+              />
             </div>
 
-            <section className="wallet-section">
+            <section className="wallet-section" id="package-refunds">
               <h2>Package refunds</h2>
               {refundSummary?.openRefund?.order.package.level === 1 ? (
                 <article className="member-package-card">
@@ -644,7 +684,7 @@ export function MemberWalletPage() {
               </ul>
             </section>
 
-            <section className="wallet-section">
+            <section className="wallet-section" id="add-money">
               <h2>Add money</h2>
               <p>
                 Scan the company QR, confirm the payee name before paying, then submit the UTR and
@@ -760,7 +800,7 @@ export function MemberWalletPage() {
               </form>
             </div>
 
-            <section className="wallet-section">
+            <section className="wallet-section" id="package-activation">
               <h2>Activate a package</h2>
               <p>
                 Look up yourself or another member by User ID. The next package and full price are
@@ -864,10 +904,10 @@ export function MemberWalletPage() {
               </ul>
             </section>
 
-            <section className="wallet-section">
-              <h2>Wallet ledger</h2>
+            <section className="wallet-section" id="main-wallet-details">
+              <h2>Main wallet history</h2>
               <ul className="wallet-ledger">
-                {summary.recentEntries.map((entry) => (
+                {summary.recentEntries.filter((entry) => entry.wallet === "MAIN").map((entry) => (
                   <li key={entry.id}>
                     <span>
                       {entry.wallet} · {entry.type} ·{" "}
@@ -881,15 +921,32 @@ export function MemberWalletPage() {
                     </strong>
                   </li>
                 ))}
-                {summary.recentEntries.length === 0 ? <li>No wallet transactions yet.</li> : null}
+                {summary.recentEntries.every((entry) => entry.wallet !== "MAIN") ? <li>No Main wallet transactions yet.</li> : null}
+              </ul>
+            </section>
+
+            <section className="wallet-section" id="withdraw-wallet-details">
+              <h2>Withdraw wallet history</h2>
+              <ul className="wallet-ledger">
+                {summary.recentEntries.filter((entry) => entry.wallet === "WITHDRAW").map((entry) => (
+                  <li key={entry.id}>
+                    <span>
+                      {entry.type} ·{" "}
+                      {new Date(entry.createdAt).toLocaleString("en-IN", {
+                        timeZone: "Asia/Kolkata",
+                      })}
+                    </span>
+                    <strong>
+                      {entry.direction === "CREDIT" ? "+" : "−"}
+                      {formatPaise(entry.amountPaise)}
+                    </strong>
+                  </li>
+                ))}
+                {summary.recentEntries.every((entry) => entry.wallet !== "WITHDRAW") ? <li>No Withdraw wallet transactions yet.</li> : null}
               </ul>
             </section>
           </>
         ) : null}
-        <Link className="button button--secondary" to="/dashboard/packages">
-          View packages
-        </Link>
-      </section>
     </main>
   );
 }

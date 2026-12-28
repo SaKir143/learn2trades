@@ -24,11 +24,22 @@ import {
 } from "./site-pages/WalletPages";
 import {
   AdminPlaceholderPage,
-  DashboardPlaceholderPage,
   LoginPage,
   NotFoundPage,
   SignupPage,
 } from "./site-pages/AccountPages";
+import {
+  MemberAffiliatePage,
+  MemberDashboardLayout,
+  MemberHelpPage,
+  MemberKycPage,
+  MemberHomePage,
+  MemberPasswordPage,
+  MemberProfilePage,
+  MemberSupportPage,
+  MemberTeamPage,
+  MemberTierProgressPage,
+} from "./site-pages/MemberPages";
 
 function ReferralRoute() {
   const { code = "" } = useParams();
@@ -46,18 +57,33 @@ function AppLayout() {
   const isMatrixTreePage = ["/admin/matrix-tree", "/dashboard/matrix-tree"].includes(
     pathname.replace(/\/+$/, ""),
   );
+  const isMemberDashboard = pathname.startsWith("/dashboard");
+  const isReferralSignup = /^\/(?=.*\d)[a-z0-9]{7}$/i.test(pathname);
+  const isAccountPage =
+    isReferralSignup || ["/login", "/reset-password", "/signup"].includes(pathname.replace(/\/+$/, ""));
 
   return (
     <>
-      {!isMatrixTreePage ? <Navbar /> : null}
+      {!isMatrixTreePage && !isMemberDashboard && !isAccountPage ? <Navbar /> : null}
       <Routes>
         <Route path="/" element={<LandingPage />} />
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/reset-password" element={<LoginPage />} />
         <Route path="/signup" element={<SignupRoute />} />
-        <Route path="/dashboard" element={<DashboardPlaceholderPage />} />
-        <Route path="/dashboard/packages" element={<MemberPackagesPage />} />
-        <Route path="/dashboard/library" element={<MemberLibraryPage />} />
-        <Route path="/dashboard/wallet" element={<MemberWalletPage />} />
+        <Route element={<MemberDashboardLayout />}>
+          <Route path="/dashboard" element={<MemberHomePage />} />
+          <Route path="/dashboard/team" element={<MemberTeamPage />} />
+          <Route path="/dashboard/affiliate" element={<MemberAffiliatePage />} />
+          <Route path="/dashboard/tier/:tier" element={<MemberTierProgressPage />} />
+          <Route path="/dashboard/profile" element={<MemberProfilePage />} />
+          <Route path="/dashboard/profile/kyc" element={<MemberKycPage />} />
+          <Route path="/dashboard/password" element={<MemberPasswordPage />} />
+          <Route path="/dashboard/help" element={<MemberHelpPage />} />
+          <Route path="/dashboard/support" element={<MemberSupportPage />} />
+          <Route path="/dashboard/packages" element={<MemberPackagesPage />} />
+          <Route path="/dashboard/library" element={<MemberLibraryPage />} />
+          <Route path="/dashboard/wallet" element={<MemberWalletPage />} />
+        </Route>
         <Route path="/dashboard/matrix-tree" element={<MatrixTreePage adminOnly={false} />} />
         <Route path="/admin" element={<AdminPlaceholderPage />} />
         <Route path="/admin/content" element={<AdminContentManagementPage />} />
@@ -68,8 +94,8 @@ function AppLayout() {
         <Route path="/:code" element={<ReferralRoute />} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
-      {!isMatrixTreePage ? <Footer /> : null}
-      {!isMatrixTreePage ? <ApiHealth /> : null}
+      {!isMatrixTreePage && !isMemberDashboard && !isAccountPage ? <Footer /> : null}
+      {!isMatrixTreePage && !isMemberDashboard && !isAccountPage ? <ApiHealth /> : null}
     </>
   );
 }

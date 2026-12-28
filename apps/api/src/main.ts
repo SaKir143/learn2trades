@@ -15,6 +15,7 @@ import { jobsRouter } from "./routes/jobs.js";
 import { adminWalletRouter, memberWalletRouter } from "./routes/wallets.js";
 import { adminRefundRouter, memberRefundRouter } from "./routes/refunds.js";
 import { adminMatrixRouter, memberMatrixRouter } from "./routes/matrix.js";
+import { memberRouter } from "./routes/member.js";
 import { errorHandler } from "./middleware/error.js";
 
 async function bootstrap() {
@@ -53,6 +54,7 @@ async function bootstrap() {
   server.use("/api/admin/refunds", adminRefundRouter);
   server.use("/api/matrix", memberMatrixRouter);
   server.use("/api/admin/matrix", adminMatrixRouter);
+  server.use("/api/member", memberRouter);
   server.use("/jobs", jobsRouter);
   server.use("/ebooks", ebooksRouter);
   server.use("/videos", videosRouter);

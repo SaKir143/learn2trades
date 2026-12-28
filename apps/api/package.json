@@ -16,6 +16,7 @@
     "test:mariadb-concurrency": "node -r dotenv/config ../../node_modules/jest/bin/jest.js --config ../../jest.config.cjs --runInBand --runTestsByPath src/lib/transaction.integration.spec.ts",
     "test:mariadb-registration": "node scripts/test-registration-mariadb.cjs",
     "test:mariadb-auth": "node scripts/test-auth-mariadb.cjs",
+    "test:mariadb-member": "node scripts/test-member-mariadb.cjs",
     "test:mariadb-wallets": "node scripts/test-wallets-mariadb.cjs",
     "test:mariadb-matrix": "node scripts/test-matrix-mariadb.cjs",
     "matrix:test-data": "tsx scripts/matrix-test-data.ts",

@@ -23,6 +23,10 @@ const environmentSchema = z.object({
   DATABASE_URL: z.string().min(1),
   JWT_ACCESS_SECRET: z.string().min(32),
   JWT_REFRESH_SECRET: z.string().min(32),
+  KYC_ENCRYPTION_KEY: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z.string().regex(/^[\da-fA-F]{64}$/).optional(),
+  ),
 });
 
 export function validateEnvironment(environment: NodeJS.ProcessEnv) {

@@ -4,7 +4,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { Dialog } from "../components/ui/Dialog";
 import { apiBase, fetchCsrf, fetchSession } from "./AccountPages";
 
-const LIBRARY_VIDEO_WATERMARK = "Learn2TradeX";
+const LIBRARY_VIDEO_WATERMARK = "Learn 2 Trades";
 
 type MaterialType = "EBOOK" | "VIDEO";
 

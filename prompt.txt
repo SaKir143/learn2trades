@@ -276,6 +276,7 @@ Part 12. Admin panel [PENDING]
 Read .github/copilot-instructions.md and memory.txt. Work on main.
 
 Complete the existing admin area: member search, content, top-up review, payment settings, activations, refunds, bonus settings, ledger, withdrawal requests (read only), matrix explorer, linked accounts and self-referrals, grievances, reports with CSV export, audit log. No direct balance editing.
+Also add PDF download for GST invoices and credit notes, for the owning member and admin only.
 
 TESTING
 Admin-only access, audit entries, report totals, CSV formula injection.

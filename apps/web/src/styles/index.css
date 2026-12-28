@@ -1427,6 +1427,86 @@ section[id] {
   border-radius: var(--radius-card-large);
   background: var(--surface);
 }
+.auth-page {
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding-block: clamp(28px, 7vh, 76px);
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(116, 63, 254, 0.16), transparent 55%),
+    #070609;
+}
+.auth-page.section-shell {
+  width: 100%;
+  margin: 0;
+  padding-inline: 20px;
+}
+.auth-card {
+  border-color: #342741;
+  background: linear-gradient(155deg, #17111f 0%, #100e14 72%);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.38);
+}
+.auth-card .eyebrow {
+  color: #b895ff;
+}
+.auth-card h1 {
+  margin-bottom: 12px;
+  font-size: clamp(1.7rem, 5vw, 2.35rem);
+}
+.auth-card .form-field__label {
+  color: #e8e1ef;
+}
+.auth-card .form-control {
+  min-height: 48px;
+  border-color: #403749;
+  border-radius: 9px;
+  background: #0c0a10;
+  color: #fff;
+}
+.auth-card .form-control::placeholder {
+  color: #8c8394;
+}
+.auth-card .button--primary {
+  min-height: 50px;
+  border-radius: 9px;
+  background: linear-gradient(100deg, #6135c9, #7948f4);
+}
+.auth-card .signup-consent {
+  color: #b9b1c2;
+  font-size: 0.88rem;
+}
+.auth-card .signup-consent input {
+  width: 17px;
+  height: 17px;
+}
+.auth-card .signup-sponsor {
+  margin-block: 16px 22px;
+  padding: 11px 14px;
+  border: 1px solid #392e4e;
+  border-radius: 9px;
+  background: rgba(116, 63, 254, 0.1);
+  color: #d7c6ff;
+}
+.auth-card .signup-form {
+  gap: 16px;
+}
+.auth-card .signup-submit,
+.auth-card .signup-home {
+  width: 100%;
+  justify-self: stretch;
+}
+.auth-card .text-button {
+  justify-self: center;
+  color: #c2a8ff;
+}
+.auth-card .password-eye {
+  color: #c2a8ff;
+}
+.auth-card .signup-error {
+  color: #ff9aab;
+}
+.auth-card .signup-success {
+  color: #a7e8c1;
+}
 .account-card h1 {
   color: #fff;
   font-size: clamp(2rem, 5vw, 2.8rem);
