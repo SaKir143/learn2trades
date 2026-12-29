@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { apiBase, fetchCsrf, fetchSession } from "./AccountPages";
 import { AdminAlert } from "./AdminAlert";
+import { MemberLogoutButton } from "./MemberLogoutButton";
 
 type WalletSummary = {
   wallets: { main: { balancePaise: number }; withdraw: { balancePaise: number } };
@@ -15,6 +16,7 @@ type WalletSummary = {
     availableAt: string | null;
     createdAt: string;
     package: { level: number; name: string };
+    from: string;
   }[];
   recentEntries: {
     id: string;
@@ -23,6 +25,7 @@ type WalletSummary = {
     amountPaise: number;
     type: string;
     createdAt: string;
+    from: string;
   }[];
   topUps: {
     id: string;
@@ -72,6 +75,25 @@ type CompanyPaymentQr = {
 type CompanyPaymentQrRevision = CompanyPaymentQr & {
   createdAt: string;
   changedBy: { name: string; loginId: string };
+};
+
+type ActivationHistoryResult = {
+  rows: {
+    id: string;
+    serial: number;
+    memberName: string;
+    userId: string;
+    package: { name: string; level: number };
+    amountPaise: number;
+    activatedAt: string | null;
+    activatedByName: string;
+    activatedById: string;
+    paymentReference: string;
+  }[];
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  total: number;
 };
 
 type MemberRefundSummary = {
@@ -147,6 +169,48 @@ type AdminRefund = {
     gstRate: string;
     issuedAt: string;
   } | null;
+};
+
+type AdminDashboardData = {
+  members: { total: number; active: number; inactive: number };
+  tiers: { tier1: number; tier2: number; tier3: number; tier4: number };
+  money: {
+    inwardPaise: number;
+    paidWithdrawalPaise: number;
+    pendingWithdrawalPaise: number;
+    balancePaise: number;
+    washoutPaise: number;
+    mainBalancePaise: number;
+    withdrawBalancePaise: number;
+    refundsCreditedPaise: number;
+    bonusFeeCollectedPaise: number;
+    withdrawalDeductionPaise: number;
+  };
+  pendingRequests: {
+    withdrawals: {
+      id: string;
+      amountPaise: number;
+      createdAt: string;
+      user: { userId: string; fullName: string };
+    }[];
+    deposits: {
+      id: string;
+      amountPaise: number;
+      utr: string;
+      createdAt: string;
+      user: { userId: string; fullName: string };
+    }[];
+    refunds: {
+      id: string;
+      amountPaise: number;
+      feePaise: number;
+      createdAt: string;
+      order: {
+        package: { name: string; level: number };
+        user: { userId: string; fullName: string };
+      };
+    }[];
+  };
 };
 
 async function responseError(response: Response) {
@@ -319,62 +383,18 @@ function WalletModal({
 }
 
 export function AdminDashboardPage() {
-  const [data, setData] = useState<{
-    members: { total: number; active: number; inactive: number };
-    tiers: { tier1: number; tier2: number; tier3: number; tier4: number };
-    money: {
-      inwardPaise: number;
-      paidWithdrawalPaise: number;
-      pendingWithdrawalPaise: number;
-      balancePaise: number;
-      washoutPaise: number;
-      mainBalancePaise: number;
-      withdrawBalancePaise: number;
-      refundsCreditedPaise: number;
-      bonusFeeCollectedPaise: number;
-      withdrawalDeductionPaise: number;
-    };
-  } | null>(null);
-  const [report, setReport] = useState<{
-    rows: Record<string, unknown>[];
-    page: number;
-    totalPages: number;
-    total: number;
-  } | null>(null);
-  const [search, setSearch] = useState("");
-  const [appliedSearch, setAppliedSearch] = useState("");
+  const [data, setData] = useState<AdminDashboardData | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
     fetch(`${apiBase()}/admin/wallets/dashboard`, { credentials: "include" })
       .then(async (response) => {
         if (!response.ok) throw new Error(await responseError(response));
-        setData(await response.json());
+        setData((await response.json()) as AdminDashboardData);
       })
       .catch((requestError: unknown) =>
         setError(requestError instanceof Error ? requestError.message : "Unable to load dashboard"),
       );
   }, []);
-
-  async function loadIncomeReport(page = 1) {
-    setError("");
-    try {
-      const params = new URLSearchParams({ page: String(page), pageSize: "10" });
-      if (appliedSearch) params.set("search", appliedSearch);
-      const response = await fetch(`${apiBase()}/admin/reports/income?${params}`, {
-        credentials: "include",
-      });
-      if (!response.ok) throw new Error(await responseError(response));
-      setReport(await response.json());
-    } catch (requestError) {
-      setError(
-        requestError instanceof Error ? requestError.message : "Unable to load member report",
-      );
-    }
-  }
-
-  useEffect(() => {
-    void loadIncomeReport(1);
-  }, [appliedSearch]);
 
   function formatCount(value: number) {
     return value.toLocaleString("en-IN");
@@ -389,10 +409,10 @@ export function AdminDashboardPage() {
     : [];
   const tierMetrics = data
     ? [
-        { label: "Tier 1 members", value: formatCount(data.tiers.tier1) },
-        { label: "Tier 2 members", value: formatCount(data.tiers.tier2) },
-        { label: "Tier 3 members", value: formatCount(data.tiers.tier3) },
-        { label: "Tier 4 members", value: formatCount(data.tiers.tier4) },
+        { label: "Placed in Tier 1", value: formatCount(data.tiers.tier1) },
+        { label: "Placed in Tier 2", value: formatCount(data.tiers.tier2) },
+        { label: "Placed in Tier 3", value: formatCount(data.tiers.tier3) },
+        { label: "Placed in Tier 4", value: formatCount(data.tiers.tier4) },
       ]
     : [];
   const moneyMetrics: { label: string; value: string; detail?: string }[] = data
@@ -474,118 +494,121 @@ export function AdminDashboardPage() {
           </section>
         </>
       ) : null}
-      <section className="admin-dashboard-report">
-        <header className="admin-dashboard-report-header">
-          <div>
-            <h2>Member income report</h2>
-            <p>Income and wallet balances from the latest member records.</p>
-          </div>
-          <a
-            className="button button--secondary"
-            href={`${apiBase()}/admin/reports/export/income${appliedSearch ? `?search=${encodeURIComponent(appliedSearch)}` : ""}`}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Download CSV
-          </a>
-        </header>
-        <div className="admin-report-toolbar">
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              setAppliedSearch(search.trim());
-            }}
-          >
-            <input
-              aria-label="Search member income"
-              className="form-control"
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search name, member ID or mobile"
-              value={search}
-            />
-            <button className="button button--secondary" type="submit">
-              Search
-            </button>
-          </form>
-          {report ? <span>{formatCount(report.total)} members</span> : null}
-        </div>
-        <div className="admin-table-wrap">
-          <table className="admin-data-table admin-dashboard-table">
-            <thead>
-              <tr>
-                {[
-                  "S.No",
-                  "Member",
-                  "ID",
-                  "Starter",
-                  "Intern",
-                  "Explorer",
-                  "Mastery",
-                  "Gross income",
-                  "10% fee",
-                  "Net income",
-                  "Paid withdrawals",
-                  "Transfers",
-                  "Main balance",
-                  "Withdraw balance",
-                ].map((column) => (
-                  <th key={column}>{column}</th>
+      {data ? (
+        <>
+          <section className="admin-dashboard-report">
+            <header className="admin-dashboard-report-header">
+              <div>
+                <h2>Pending withdrawal requests</h2>
+                <p>{formatCount(data.pendingRequests.withdrawals.length)} awaiting review</p>
+              </div>
+              <Link className="button button--secondary" to="/admin/withdrawals">
+                Review withdrawals
+              </Link>
+            </header>
+            {data.pendingRequests.withdrawals.length > 0 ? (
+              <div className="wallet-admin-list">
+                {data.pendingRequests.withdrawals.map((request) => (
+                  <article className="member-package-card" key={request.id}>
+                    <div className="content-row">
+                      <div>
+                        <p className="eyebrow">
+                          {request.user.fullName} · {request.user.userId}
+                        </p>
+                        <h3>{formatPaise(request.amountPaise)}</h3>
+                      </div>
+                      <span>
+                        {new Date(request.createdAt).toLocaleString("en-IN", {
+                          timeZone: "Asia/Kolkata",
+                        })}
+                      </span>
+                    </div>
+                    <p>Request ID: {request.id}</p>
+                  </article>
                 ))}
-              </tr>
-            </thead>
-            <tbody>
-              {report?.rows.map((row, index) => (
-                <tr key={String(row.id ?? index)}>
-                  <td>{String(row.serial ?? index + 1)}</td>
-                  <td>{String(row.name ?? "")}</td>
-                  <td>{String(row.userId ?? "")}</td>
-                  {[
-                    "starter",
-                    "intern",
-                    "explorer",
-                    "mastery",
-                    "grossIncomePaise",
-                    "feePaise",
-                    "netIncomePaise",
-                    "paidWithdrawalsPaise",
-                    "transfersPaise",
-                    "mainBalancePaise",
-                    "withdrawBalancePaise",
-                  ].map((key) => (
-                    <td key={key}>{formatPaise(Number(row[key] ?? 0))}</td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {report?.rows.length === 0 ? <p role="status">No members match this search.</p> : null}
-        {report ? (
-          <div className="admin-table-pagination">
-            <button
-              className="button button--secondary"
-              disabled={report.page <= 1}
-              onClick={() => void loadIncomeReport(report.page - 1)}
-              type="button"
-            >
-              Previous
-            </button>
-            <span>
-              Page {report.page} of {Math.max(1, report.totalPages)}
-            </span>
-            <button
-              className="button button--secondary"
-              disabled={report.page >= report.totalPages}
-              onClick={() => void loadIncomeReport(report.page + 1)}
-              type="button"
-            >
-              Next
-            </button>
-          </div>
-        ) : !error ? (
-          <p role="status">Loading member report…</p>
-        ) : null}
-      </section>
+              </div>
+            ) : (
+              <p>No pending withdrawal requests.</p>
+            )}
+          </section>
+          <section className="admin-dashboard-report">
+            <header className="admin-dashboard-report-header">
+              <div>
+                <h2>Pending deposit requests</h2>
+                <p>{formatCount(data.pendingRequests.deposits.length)} awaiting review</p>
+              </div>
+              <Link className="button button--secondary" to="/admin/wallets">
+                Review deposits
+              </Link>
+            </header>
+            {data.pendingRequests.deposits.length > 0 ? (
+              <div className="wallet-admin-list">
+                {data.pendingRequests.deposits.map((request) => (
+                  <article className="member-package-card" key={request.id}>
+                    <div className="content-row">
+                      <div>
+                        <p className="eyebrow">
+                          {request.user.fullName} · {request.user.userId}
+                        </p>
+                        <h3>
+                          {formatPaise(request.amountPaise)} · UTR {request.utr}
+                        </h3>
+                      </div>
+                      <span>
+                        {new Date(request.createdAt).toLocaleString("en-IN", {
+                          timeZone: "Asia/Kolkata",
+                        })}
+                      </span>
+                    </div>
+                    <p>Request ID: {request.id}</p>
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <p>No pending deposit requests.</p>
+            )}
+          </section>
+          <section className="admin-dashboard-report">
+            <header className="admin-dashboard-report-header">
+              <div>
+                <h2>Pending refund requests</h2>
+                <p>{formatCount(data.pendingRequests.refunds.length)} awaiting review</p>
+              </div>
+              <Link className="button button--secondary" to="/admin/refunds">
+                Review refunds
+              </Link>
+            </header>
+            {data.pendingRequests.refunds.length > 0 ? (
+              <div className="wallet-admin-list">
+                {data.pendingRequests.refunds.map((request) => (
+                  <article className="member-package-card" key={request.id}>
+                    <div className="content-row">
+                      <div>
+                        <p className="eyebrow">
+                          {request.order.user.fullName} · {request.order.user.userId}
+                        </p>
+                        <h3>
+                          {request.order.package.name} · Refund {formatPaise(request.amountPaise)}
+                        </h3>
+                      </div>
+                      <span>
+                        {new Date(request.createdAt).toLocaleString("en-IN", {
+                          timeZone: "Asia/Kolkata",
+                        })}
+                      </span>
+                    </div>
+                    <p>
+                      Fee {formatPaise(request.feePaise)} · Request ID: {request.id}
+                    </p>
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <p>No pending refund requests.</p>
+            )}
+          </section>
+        </>
+      ) : null}
     </main>
   );
 }
@@ -598,6 +621,40 @@ export function AdminActivationPage() {
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [history, setHistory] = useState<ActivationHistoryResult | null>(null);
+  const [historySearch, setHistorySearch] = useState("");
+  const [appliedHistorySearch, setAppliedHistorySearch] = useState("");
+  const [historyLoading, setHistoryLoading] = useState(true);
+
+  const loadActivationHistory = useCallback(
+    async (page = 1, searchTerm = appliedHistorySearch) => {
+      setError("");
+      setHistoryLoading(true);
+      try {
+        const params = new URLSearchParams({ page: String(page), pageSize: "20" });
+        if (searchTerm) params.set("search", searchTerm);
+        const response = await fetch(`${apiBase()}/admin/reports/activation-history?${params}`, {
+          credentials: "include",
+        });
+        if (!response.ok) throw new Error(await responseError(response));
+        setHistory((await response.json()) as ActivationHistoryResult);
+      } catch (requestError) {
+        setError(
+          requestError instanceof Error
+            ? requestError.message
+            : "Unable to load activation history",
+        );
+      } finally {
+        setHistoryLoading(false);
+      }
+    },
+    [appliedHistorySearch],
+  );
+
+  useEffect(() => {
+    void loadActivationHistory(1, appliedHistorySearch);
+  }, [appliedHistorySearch, loadActivationHistory]);
+
   async function lookup(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
@@ -628,6 +685,9 @@ export function AdminActivationPage() {
         }),
       });
       setMessage("Payment received and member activation completed.");
+      setHistorySearch("");
+      setAppliedHistorySearch("");
+      if (!appliedHistorySearch) void loadActivationHistory(1, "");
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Activation failed");
     }
@@ -694,6 +754,105 @@ export function AdminActivationPage() {
               Record received payment and activate
             </button>
           </form>
+        ) : null}
+      </section>
+      <section className="account-card content-card">
+        <div className="content-row">
+          <div>
+            <p className="eyebrow">Admin</p>
+            <h2>Member activation history</h2>
+          </div>
+          {history ? <span>{history.total.toLocaleString("en-IN")} activations</span> : null}
+        </div>
+        <form
+          className="content-upload-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const searchTerm = historySearch.trim();
+            if (searchTerm === appliedHistorySearch) {
+              void loadActivationHistory(1, searchTerm);
+            } else {
+              setAppliedHistorySearch(searchTerm);
+            }
+          }}
+        >
+          <input
+            aria-label="Search activation history"
+            className="form-control"
+            onChange={(event) => setHistorySearch(event.target.value)}
+            placeholder="Search name, ID, mobile, package or payment reference"
+            value={historySearch}
+          />
+          <button className="button button--secondary" type="submit">
+            Search
+          </button>
+        </form>
+        {historyLoading ? <p role="status">Loading activation history…</p> : null}
+        <div className="admin-table-wrap">
+          <table className="admin-data-table" style={{ minWidth: "1100px" }}>
+            <thead>
+              <tr>
+                <th>S.No</th>
+                <th>Member</th>
+                <th>User ID</th>
+                <th>Package</th>
+                <th>Amount</th>
+                <th>Activated on</th>
+                <th>Activated by</th>
+                <th>Payment reference</th>
+              </tr>
+            </thead>
+            <tbody>
+              {history?.rows.map((row) => (
+                <tr key={row.id}>
+                  <td>{row.serial}</td>
+                  <td>{row.memberName}</td>
+                  <td>{row.userId}</td>
+                  <td>{row.package.name}</td>
+                  <td>{formatPaise(row.amountPaise)}</td>
+                  <td>
+                    {row.activatedAt
+                      ? new Date(row.activatedAt).toLocaleString("en-IN", {
+                          timeZone: "Asia/Kolkata",
+                        })
+                      : "—"}
+                  </td>
+                  <td>
+                    {row.activatedById
+                      ? `${row.activatedByName} (${row.activatedById})`
+                      : row.activatedByName}
+                  </td>
+                  <td>{row.paymentReference}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {history && history.rows.length === 0 ? (
+          <p role="status">No activation history found.</p>
+        ) : null}
+        {history ? (
+          <div className="content-actions">
+            <button
+              className="button button--secondary"
+              disabled={historyLoading || history.page <= 1}
+              onClick={() => void loadActivationHistory(history.page - 1)}
+              type="button"
+            >
+              Previous
+            </button>
+            <span>
+              Page {history.page} of {Math.max(1, history.totalPages)}
+            </span>
+            <button
+              className="button button--secondary"
+              disabled={historyLoading || history.page >= history.totalPages}
+              onClick={() => void loadActivationHistory(history.page + 1)}
+              type="button"
+            >
+              Next
+            </button>
+          </div>
         ) : null}
       </section>
     </main>
@@ -1092,7 +1251,7 @@ export function MemberWalletPage({ view = "home" }: { view?: MemberWalletView })
           <img src="/assets/icons/arrow-left.svg" alt="" />
         </Link>
         <h1>{pageTitle}</h1>
-        <span className="member-header-spacer" aria-hidden="true" />
+        <MemberLogoutButton />
       </header>
       {loading ? (
         <p className="member-wallet-notice" role="status">
@@ -1474,6 +1633,7 @@ export function MemberWalletPage({ view = "home" }: { view?: MemberWalletView })
                   <li key={entry.id}>
                     <span>
                       {entry.package.name} · {entry.type} ·{" "}
+                      From {entry.from} ·{" "}
                       {new Date(entry.createdAt).toLocaleString("en-IN", {
                         timeZone: "Asia/Kolkata",
                       })}
@@ -1505,6 +1665,7 @@ export function MemberWalletPage({ view = "home" }: { view?: MemberWalletView })
                     <li key={entry.id}>
                       <span>
                         {entry.type} ·{" "}
+                        From {entry.from || "—"} ·{" "}
                         {new Date(entry.createdAt).toLocaleString("en-IN", {
                           timeZone: "Asia/Kolkata",
                         })}

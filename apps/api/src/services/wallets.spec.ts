@@ -1,5 +1,8 @@
+import { UserStatus } from "@prisma/client";
+import { prisma } from "../lib/prisma.js";
 import {
   detectCompanyQrImageType,
+  getAdminDashboard,
   percentagePaise,
   submitQrTopUp,
   validateTransferOrWithdrawalAmount,
@@ -62,5 +65,81 @@ describe("company payment QR validation", () => {
         screenshot: { path: "", originalname: "proof.png", mimetype: "image/png", size: 1 },
       }),
     ).rejects.toMatchObject({ status: 400, message: "Payment reference must contain 12 to 22 letters or digits" });
+  });
+});
+
+describe("admin dashboard", () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it("counts all tier placements and returns pending review requests", async () => {
+    jest
+      .spyOn(prisma.user, "groupBy")
+      .mockResolvedValue([{ status: UserStatus.ACTIVE, _count: { id: 1 } }] as never);
+    const matrixNodeCounts = jest
+      .spyOn(prisma.matrixNode, "groupBy")
+      .mockResolvedValue([1, 2, 3, 4].map((tier) => ({ tier, _count: { id: 1 } })) as never);
+    jest
+      .spyOn(prisma.qrTopUp, "aggregate")
+      .mockResolvedValue({ _sum: { amountPaise: null } } as never);
+    jest
+      .spyOn(prisma.withdrawalRequest, "aggregate")
+      .mockResolvedValue({ _sum: { netPaise: null, amountPaise: null } } as never);
+    jest
+      .spyOn(prisma.ledgerEntry, "aggregate")
+      .mockResolvedValue({ _sum: { amountPaise: null, feePaise: null } } as never);
+    jest
+      .spyOn(prisma.wallet, "aggregate")
+      .mockResolvedValue({ _sum: { balancePaise: null } } as never);
+    jest
+      .spyOn(prisma.order, "aggregate")
+      .mockResolvedValue({ _sum: { pricePaise: null } } as never);
+    const pendingDeposits = jest.spyOn(prisma.qrTopUp, "findMany").mockResolvedValue([
+      {
+        id: "deposit-1",
+        amountPaise: 25000,
+        utr: "123456789012",
+        createdAt: new Date("2026-12-29T08:00:00.000Z"),
+        user: { userId: "LT0000002", fullName: "Deposit Member" },
+      },
+    ] as never);
+    const pendingWithdrawals = jest.spyOn(prisma.withdrawalRequest, "findMany").mockResolvedValue([
+      {
+        id: "withdrawal-1",
+        amountPaise: 50000,
+        createdAt: new Date("2026-12-29T08:30:00.000Z"),
+        user: { userId: "LT0000003", fullName: "Withdrawal Member" },
+      },
+    ] as never);
+    const pendingRefunds = jest.spyOn(prisma.refund, "findMany").mockResolvedValue([
+      {
+        id: "refund-1",
+        amountPaise: 9900,
+        feePaise: 9900,
+        createdAt: new Date("2026-12-29T09:00:00.000Z"),
+        order: {
+          package: { name: "Starter", level: 1 },
+          user: { userId: "LT0000004", fullName: "Refund Member" },
+        },
+      },
+    ] as never);
+
+    const result = await getAdminDashboard();
+
+    expect(result.tiers).toEqual({ tier1: 1, tier2: 1, tier3: 1, tier4: 1 });
+    expect(matrixNodeCounts).toHaveBeenCalledWith({ by: ["tier"], _count: { id: true } });
+    expect(result.pendingRequests).toEqual({
+      withdrawals: expect.arrayContaining([expect.objectContaining({ id: "withdrawal-1" })]),
+      deposits: expect.arrayContaining([expect.objectContaining({ id: "deposit-1" })]),
+      refunds: expect.arrayContaining([expect.objectContaining({ id: "refund-1" })]),
+    });
+    expect(pendingDeposits).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { status: "PENDING" } }),
+    );
+    expect(pendingWithdrawals).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { status: "requested" } }),
+    );
+    expect(pendingRefunds).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { status: "requested" } }),
+    );
   });
 });

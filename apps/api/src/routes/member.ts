@@ -219,6 +219,7 @@ memberRouter.get("/profile", requireAuth, async (request, response, next) => {
         level: true,
         referralCode: true,
         createdAt: true,
+        sponsor: { select: { fullName: true, userId: true } },
       },
     });
     if (!member) {
@@ -273,6 +274,7 @@ memberRouter.get("/profile", requireAuth, async (request, response, next) => {
         level: member.level,
         createdAt: member.createdAt,
         referralCode: member.status === UserStatus.ACTIVE ? member.referralCode : null,
+        sponsor: member.sponsor,
       },
       packages: packages.map((item) => ({
         ...item,

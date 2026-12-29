@@ -175,6 +175,7 @@ section[id] {
   font-size: clamp(1.5rem, 2.4vw, 2rem);
   line-height: 1.1;
 }
+.matrix-header-controls,
 .matrix-tabs,
 .matrix-toolbar,
 .matrix-view-controls,
@@ -182,6 +183,9 @@ section[id] {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+.matrix-header-controls {
+  min-width: 0;
 }
 .matrix-tabs {
   flex-wrap: wrap;
@@ -273,6 +277,9 @@ section[id] {
   padding-left: 0;
   list-style: none;
 }
+.matrix-tree-children {
+  align-items: flex-start;
+}
 .matrix-tree-root {
   position: relative;
   z-index: 1;
@@ -328,6 +335,11 @@ section[id] {
   background: rgba(18, 13, 31, 0.35);
   color: var(--text-muted);
   opacity: 0.45;
+}
+.matrix-node-card--empty::after {
+  content: "";
+  display: block;
+  min-height: 28px;
 }
 .matrix-node-card--empty strong {
   color: var(--text-muted);
@@ -1993,6 +2005,11 @@ section[id] {
   .matrix-tabs,
   .matrix-view-controls {
     gap: 6px;
+  }
+  .matrix-header-controls {
+    width: 100%;
+    justify-content: space-between;
+    gap: 8px;
   }
   .matrix-tab,
   .matrix-view-controls button,

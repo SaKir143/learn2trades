@@ -4,6 +4,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { Dialog } from "../components/ui/Dialog";
 import { apiBase, fetchCsrf, fetchSession } from "./AccountPages";
 import { AdminAlert } from "./AdminAlert";
+import { MemberLogoutButton } from "./MemberLogoutButton";
 
 const LIBRARY_VIDEO_WATERMARK = "Learn 2 Trades";
 
@@ -122,8 +123,13 @@ export function MemberPackagesPage() {
   return (
     <main className="account-page section-shell content-page">
       <section className="account-card content-card member-packages-card">
-        <p className="eyebrow">Your learning path</p>
-        <h1>Packages</h1>
+        <div className="member-content-page-heading">
+          <div>
+            <p className="eyebrow">Your learning path</p>
+            <h1>Packages</h1>
+          </div>
+          <MemberLogoutButton />
+        </div>
         <p>See every package, its full price, and the next package available to your account.</p>
         <Link className="button button--secondary" to="/dashboard/library">
           Open your library
@@ -296,8 +302,13 @@ export function MemberLibraryPage() {
   return (
     <main className="account-page section-shell content-page">
       <section className="account-card content-card">
-        <p className="eyebrow">Your learning materials</p>
-        <h1>Library</h1>
+        <div className="member-content-page-heading">
+          <div>
+            <p className="eyebrow">Your learning materials</p>
+            <h1>Library</h1>
+          </div>
+          <MemberLogoutButton />
+        </div>
         <p>Materials are available to the member whose account was activated.</p>
         {!authorized && loading ? <p role="status">Checking session…</p> : null}
         {loading && authorized ? <p role="status">Loading your library…</p> : null}

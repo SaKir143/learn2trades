@@ -42,6 +42,10 @@
   gap: 16px;
 }
 
+.member-home-heading > .member-logout-control {
+  margin-left: auto;
+}
+
 .member-brand-mark {
   width: 54px;
   height: 54px;
@@ -89,6 +93,45 @@
   width: 22px;
   height: 22px;
   filter: brightness(0) invert(1);
+}
+
+.member-logout-control {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+}
+
+.member-logout-control .member-icon-button {
+  margin-left: 0;
+  color: #f7f5fb;
+  cursor: pointer;
+}
+
+.member-logout-control .member-icon-button img {
+  width: 26px;
+  height: 26px;
+  filter: none;
+}
+
+.member-logout-control .member-icon-button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.member-logout-control [role="alert"] {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 6px);
+  right: 0;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 28px));
+  padding: 7px 10px;
+  border: 1px solid #783c4c;
+  border-radius: 8px;
+  background: #241319;
+  color: #ffd5dc;
+  font-size: 0.78rem;
+  line-height: 1.35;
 }
 
 .member-promo {
@@ -346,9 +389,20 @@
 .member-page-header {
   display: grid;
   min-height: 42px;
-  grid-template-columns: 42px minmax(0, 1fr) 42px;
+  grid-template-columns: 42px minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
+}
+
+.member-page-header-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.member-page-header-actions .member-icon-button {
+  margin-left: 0;
 }
 
 .member-page-header h1 {
@@ -788,6 +842,17 @@
   border: 1px solid #302a37;
   border-radius: 12px;
   background: #141118;
+}
+
+.member-content-page-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.member-content-page-heading h1 {
+  margin-top: 0;
 }
 
 .member-profile-card {
@@ -1311,8 +1376,8 @@
 
 .member-wallet-page .member-page-header {
   min-height: 32px;
-  grid-template-columns: 32px minmax(0, 1fr) 32px;
-  gap: 0;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  gap: 8px;
 }
 
 .member-wallet-page .member-page-header h1 {

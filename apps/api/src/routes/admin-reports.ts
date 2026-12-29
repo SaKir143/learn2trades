@@ -6,6 +6,7 @@ import { sendApiError } from "../middleware/error.js";
 import {
   AdminReportError,
   csvEscape,
+  listActivationHistory,
   listAdminLedger,
   listAdminMembers,
   listAdminPackages,
@@ -54,6 +55,14 @@ adminReportsRouter.get("/members", requireAuth, requireAdmin, async (request, re
   } catch (error) {
     if (error instanceof AdminReportError) sendApiError(response, error.status, error.message);
     else next(error);
+  }
+});
+
+adminReportsRouter.get("/activation-history", requireAuth, requireAdmin, async (request, response, next) => {
+  try {
+    response.json(await listActivationHistory(querySchema.parse(request.query)));
+  } catch (error) {
+    next(error);
   }
 });
 
@@ -266,10 +275,12 @@ adminReportsRouter.get("/export/:kind", requireAuth, requireAdmin, async (reques
       columns = ["serial","status","package","name","userId","sponsorName","sponsorId","mobile","email","directStarter","directIntern","directExplorer","directMastery","signUpDate","activationDate"];
     } else if (kind === "income") {
       result = await listMemberIncome(query);
-      columns = ["serial","name","userId","starter","intern","explorer","mastery","builder","booster","leader","legacy","grossIncomePaise","feePaise","netIncomePaise","paidWithdrawalsPaise","transfersPaise","mainBalancePaise","withdrawBalancePaise"];
+      columns = ["serial","name","userId","starter","intern","explorer","mastery","builder","booster","leader","legacy","grossIncomePaise","feePaise","netIncomePaise","paidWithdrawalsPaise","transfersPaise","mainBalancePaise","withdrawBalancePaise","washedOutPaise"];
     } else if (kind === "mainledger" || kind === "withdrawledger") {
       result = await listAdminLedger(kind === "mainledger" ? "MAIN" : "WITHDRAW", query);
-      columns = ["serial","date","name","userId","direction","amountPaise","type","referenceType"];
+      columns = kind === "withdrawledger"
+        ? ["serial","date","name","userId","direction","amountPaise","type","from","referenceType"]
+        : ["serial","date","name","userId","direction","amountPaise","type","referenceType"];
     } else if (kind === "deposits") {
       result = await listDepositHistory(query);
       columns = ["serial","name","userId","requested","amountPaise","utr","remarks","status","processed"];
@@ -287,7 +298,7 @@ adminReportsRouter.get("/export/:kind", requireAuth, requireAdmin, async (reques
       columns = ["serial","name","userId","sponsorName","sponsorId","activated","requested","status"];
     } else if (kind === "washouts") {
       result = await listWashoutHistory(query);
-      columns = ["serial","date","name","userId","type","amountPaise","status"];
+      columns = ["serial","date","name","userId","from","type","amountPaise","status"];
     } else {
       result = await listAuditLog(query);
       columns = ["serial","date","actor","action","entityType","entityId","metadata"];

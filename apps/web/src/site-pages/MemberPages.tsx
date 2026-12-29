@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { apiBase, fetchCsrf, fetchSession, type SessionResult } from "./AccountPages";
+import { MemberLogoutButton } from "./MemberLogoutButton";
 
 type MemberProfile = {
   member: {
@@ -12,6 +13,7 @@ type MemberProfile = {
     level: number;
     referralCode: string | null;
     createdAt: string;
+    sponsor: { fullName: string; userId: string } | null;
   };
   packages: Array<{
     name: string;
@@ -243,7 +245,10 @@ function PageHeader({ title, backTo = "/dashboard", action }: { title: string; b
         <img src="/assets/icons/arrow-left.svg" alt="" />
       </Link>
       <h1>{title}</h1>
-      {action ?? <span className="member-header-spacer" aria-hidden="true" />}
+      <div className="member-page-header-actions">
+        {action}
+        <MemberLogoutButton />
+      </div>
     </header>
   );
 }
@@ -327,7 +332,7 @@ export function MemberHomePage() {
       <div className="member-home-heading">
         <Link to="/dashboard/profile" aria-label="Open profile"><img className="member-brand-mark" src="/logo.svg" alt="Learn 2 Trades" /></Link>
         <div><h1>Welcome <span>{profile.member.fullName}</span></h1><p className="member-user-id">{profile.member.userId}</p></div>
-        <Link className="member-icon-button" to="/dashboard/profile" aria-label="Open profile"><img src="/assets/icons/user.svg" alt="" /></Link>
+        <MemberLogoutButton />
       </div>
 
       <MemberReferralBanner member={profile.member} />
@@ -472,29 +477,6 @@ export function MemberTierProgressPage() {
 
 export function MemberProfilePage() {
   const { profile, error, retry } = useMemberProfile();
-  const [logoutOpen, setLogoutOpen] = useState(false);
-  const [logoutError, setLogoutError] = useState("");
-  const navigate = useNavigate();
-
-  async function logout() {
-    setLogoutError("");
-    try {
-      const csrf = await fetchCsrf();
-      const response = await fetch(`${apiBase()}/auth/logout`, {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-        body: JSON.stringify({}),
-      });
-      if (!response.ok) {
-        const body: unknown = await response.json().catch(() => ({}));
-        throw new Error(responseMessage(body, "Unable to log out."));
-      }
-      navigate("/login", { replace: true });
-    } catch (cause) {
-      setLogoutError(cause instanceof Error ? cause.message : "Unable to log out.");
-    }
-  }
 
   if (error) return <main className="member-page"><MemberError message={error} onRetry={retry} /></main>;
   if (!profile) return <main className="member-page"><MemberLoading label="Loading your profile…" /></main>;
@@ -510,6 +492,13 @@ export function MemberProfilePage() {
       <section className="member-profile-details">
         <h2>Personal details</h2>
         <dl><div><dt>Email</dt><dd>{profile.member.email}</dd></div><div><dt>Phone</dt><dd>{profile.member.mobile || "Not provided"}</dd></div><div><dt>Joined</dt><dd>{dateLabel(profile.member.createdAt)}</dd></div></dl>
+      </section>
+      <section className="member-profile-details">
+        <h2>Sponsor details</h2>
+        <dl>
+          <div><dt>Name</dt><dd>{profile.member.sponsor?.fullName ?? "No sponsor"}</dd></div>
+          <div><dt>Sponsor ID</dt><dd>{profile.member.sponsor?.userId ?? "—"}</dd></div>
+        </dl>
       </section>
       <section className="member-profile-details">
         <h2>Packages</h2>
@@ -536,17 +525,7 @@ export function MemberProfilePage() {
         <Link to="/dashboard/profile/kyc"><img src="/assets/icons/doc_file.svg" alt="" /><span>KYC Details</span><b>→</b></Link>
         <Link to="/dashboard/password"><img src="/assets/icons/key.svg" alt="" /><span>Change password</span><b>→</b></Link>
         <Link to="/dashboard/help"><img src="/assets/icons/doc_file.svg" alt="" /><span>Help Center</span><b>→</b></Link>
-        <button type="button" onClick={() => setLogoutOpen(true)}><img src="/assets/icons/logout.svg" alt="" /><span>Sign Out</span><b>→</b></button>
       </section>
-      {logoutOpen && (
-        <div className="member-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setLogoutOpen(false); }}>
-          <section className="member-modal" role="dialog" aria-modal="true" aria-labelledby="logout-title">
-            <h2 id="logout-title">Are you sure you want to logout?</h2>
-            {logoutError && <p className="member-form-error" role="alert">{logoutError}</p>}
-            <div className="member-modal-actions"><button className="member-button member-button--outline" onClick={() => setLogoutOpen(false)}>Cancel</button><button className="member-button member-button--primary" onClick={logout}>Log Out</button></div>
-          </section>
-        </div>
-      )}
     </main>
   );
 }

@@ -319,6 +319,8 @@ export async function getWalletSummary(userId: string) {
           amountPaise: true,
           type: true,
           createdAt: true,
+          referenceType: true,
+          referenceId: true,
           wallet: { select: { type: true } },
         },
       }),
@@ -359,11 +361,34 @@ export async function getWalletSummary(userId: string) {
           availableAt: true,
           createdAt: true,
           sourceOrder: {
-            select: { package: { select: { level: true, name: true } } },
+            select: {
+              package: { select: { level: true, name: true } },
+              user: { select: { fullName: true, userId: true } },
+            },
           },
         },
       }),
     ],
+  );
+  const ledgerEntryIds = recentEntries
+    .filter((entry) => entry.referenceType === "ledger_entry")
+    .map((entry) => entry.referenceId);
+  const sourceEntries = ledgerEntryIds.length
+    ? await prisma.ledgerEntry.findMany({
+        where: { id: { in: ledgerEntryIds } },
+        select: {
+          id: true,
+          sourceOrder: {
+            select: { user: { select: { fullName: true, userId: true } } },
+          },
+        },
+      })
+    : [];
+  const sourceByLedgerEntry = new Map(
+    sourceEntries.map((entry) => [
+      entry.id,
+      `${entry.sourceOrder.user.fullName} (${entry.sourceOrder.user.userId})`,
+    ]),
   );
   return {
     wallets: {
@@ -383,6 +408,7 @@ export async function getWalletSummary(userId: string) {
       availableAt: entry.availableAt,
       createdAt: entry.createdAt,
       package: entry.sourceOrder.package,
+      from: `${entry.sourceOrder.user.fullName} (${entry.sourceOrder.user.userId})`,
     })),
     recentEntries: recentEntries.map((entry) => ({
       id: entry.id,
@@ -391,6 +417,9 @@ export async function getWalletSummary(userId: string) {
       amountPaise: entry.amountPaise,
       type: entry.type,
       createdAt: entry.createdAt,
+      from:
+        sourceByLedgerEntry.get(entry.referenceId) ??
+        (entry.type === "PACKAGE_REFUND" ? "Package refund" : ""),
     })),
     topUps,
   };
@@ -1187,9 +1216,12 @@ export async function getAdminDashboard() {
     withdrawBalances,
     refunds,
     fees,
+    pendingDepositRequests,
+    pendingWithdrawalRequests,
+    pendingRefundRequests,
   ] = await Promise.all([
     prisma.user.groupBy({ by: ["status"], _count: { id: true } }),
-    prisma.user.groupBy({ by: ["level"], _count: { id: true } }),
+    prisma.matrixNode.groupBy({ by: ["tier"], _count: { id: true } }),
     prisma.qrTopUp.aggregate({ where: { status: QrTopUpStatus.APPROVED }, _sum: { amountPaise: true } }),
     prisma.withdrawalRequest.aggregate({ where: { status: "paid" }, _sum: { netPaise: true } }),
     prisma.withdrawalRequest.aggregate({ where: { status: "requested" }, _sum: { amountPaise: true } }),
@@ -1198,11 +1230,48 @@ export async function getAdminDashboard() {
     prisma.wallet.aggregate({ where: { type: WalletType.WITHDRAW }, _sum: { balancePaise: true } }),
     prisma.ledgerEntry.aggregate({ where: { type: "PACKAGE_REFUND" }, _sum: { amountPaise: true } }),
     prisma.ledgerEntry.aggregate({ where: { feePaise: { gt: 0 } }, _sum: { feePaise: true } }),
+    prisma.qrTopUp.findMany({
+      where: { status: QrTopUpStatus.PENDING },
+      orderBy: { createdAt: "asc" },
+      select: {
+        id: true,
+        amountPaise: true,
+        utr: true,
+        createdAt: true,
+        user: { select: { userId: true, fullName: true } },
+      },
+    }),
+    prisma.withdrawalRequest.findMany({
+      where: { status: "requested" },
+      orderBy: { createdAt: "asc" },
+      select: {
+        id: true,
+        amountPaise: true,
+        createdAt: true,
+        user: { select: { userId: true, fullName: true } },
+      },
+    }),
+    prisma.refund.findMany({
+      where: { status: "requested" },
+      orderBy: { createdAt: "asc" },
+      select: {
+        id: true,
+        amountPaise: true,
+        feePaise: true,
+        createdAt: true,
+        order: {
+          select: {
+            package: { select: { name: true, level: true } },
+            user: { select: { userId: true, fullName: true } },
+          },
+        },
+      },
+    }),
   ]);
   const total = memberCounts.reduce((sum, row) => sum + row._count.id, 0);
   const active = memberCounts.find((row) => row.status === UserStatus.ACTIVE)?._count.id ?? 0;
   const inactive = memberCounts.find((row) => row.status === UserStatus.INACTIVE)?._count.id ?? 0;
-  const tierCount = (level: number) => tierCounts.find((row) => row.level === level)?._count.id ?? 0;
+  const tierCount = (tier: number) => tierCounts.find((row) => row.tier === tier)?._count.id ?? 0;
   const approvedTopUpPaise = approvedTopUps._sum.amountPaise ?? 0;
   const adminActivationPaise = await prisma.order.aggregate({
     where: { status: "paid", payerId: null },
@@ -1227,6 +1296,11 @@ export async function getAdminDashboard() {
         where: { status: "paid" },
         _sum: { deductionPaise: true },
       }).then((value) => value._sum.deductionPaise ?? 0),
+    },
+    pendingRequests: {
+      withdrawals: pendingWithdrawalRequests,
+      deposits: pendingDepositRequests,
+      refunds: pendingRefundRequests,
     },
   };
 }

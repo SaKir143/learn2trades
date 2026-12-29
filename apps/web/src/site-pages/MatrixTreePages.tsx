@@ -12,6 +12,7 @@ import {
 import { useNavigate } from "react-router-dom";
 import { apiBase, fetchSession } from "./AccountPages";
 import { AdminAlert } from "./AdminAlert";
+import { MemberLogoutButton } from "./MemberLogoutButton";
 
 type MatrixTier = 1 | 2 | 3 | 4;
 type MatrixNode = {
@@ -466,7 +467,7 @@ export function MatrixTreePage({ adminOnly }: { adminOnly: boolean }) {
               child ? (
                 renderNode(child, true)
               ) : (
-                <li className="matrix-tree-slot" key={index}>
+                <li className="matrix-tree-node matrix-tree-slot" key={index}>
                   <div
                     className="matrix-node-card matrix-node-card--empty"
                     aria-label="Empty position"
@@ -517,25 +518,28 @@ export function MatrixTreePage({ adminOnly }: { adminOnly: boolean }) {
             <p className="eyebrow">{adminOnly ? "Admin matrix" : "Member matrix"}</p>
             <h1>{adminOnly ? "Matrix trees" : "My matrix trees"}</h1>
           </div>
-          <div className="matrix-tabs" role="tablist" aria-label="Matrix tiers">
-            {tiers.map((item) => (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tier === item.value}
-                className={tier === item.value ? "matrix-tab matrix-tab--active" : "matrix-tab"}
-                key={item.value}
-                onClick={() => {
-                  activeTierRef.current = item.value;
-                  setTier(item.value);
-                  setTree(null);
-                  setError("");
-                  setPan({ x: 0, y: 0 });
-                }}
-              >
-                {item.label}
-              </button>
-            ))}
+          <div className="matrix-header-controls">
+            <div className="matrix-tabs" role="tablist" aria-label="Matrix tiers">
+              {tiers.map((item) => (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={tier === item.value}
+                  className={tier === item.value ? "matrix-tab matrix-tab--active" : "matrix-tab"}
+                  key={item.value}
+                  onClick={() => {
+                    activeTierRef.current = item.value;
+                    setTier(item.value);
+                    setTree(null);
+                    setError("");
+                    setPan({ x: 0, y: 0 });
+                  }}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            {!adminOnly ? <MemberLogoutButton /> : null}
           </div>
         </header>
 

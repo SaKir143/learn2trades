@@ -432,12 +432,18 @@ integrationSuite("member dashboard API on MariaDB 12.3", () => {
     const sponsorResponse = await get("/profile", sponsorToken);
     expect(sponsorResponse.status).toBe(200);
     const sponsorProfile = (await sponsorResponse.json()) as {
-      member: { userId: string; fullName: string; referralCode: string | null };
+      member: {
+        userId: string;
+        fullName: string;
+        referralCode: string | null;
+        sponsor: { fullName: string; userId: string } | null;
+      };
       purchases: { id: string; invoices: { invoiceNo: string }[]; creditNotes: unknown[] }[];
     };
     expect(sponsorProfile.member.userId).toBe(sponsorUserId);
     expect(sponsorProfile.member.fullName).toBe("Member dashboard sponsor");
     expect(sponsorProfile.member.referralCode).toEqual(expect.any(String));
+    expect(sponsorProfile.member.sponsor).toBeNull();
     expect(sponsorProfile.purchases.map(({ id }) => id)).toEqual([sponsorOrderId]);
     expect(sponsorProfile.purchases[0].invoices).toHaveLength(1);
     expect(sponsorProfile.purchases[0].creditNotes).toEqual([]);
@@ -447,13 +453,17 @@ integrationSuite("member dashboard API on MariaDB 12.3", () => {
     const referralResponse = await get("/profile", referralToken);
     expect(referralResponse.status).toBe(200);
     const referralProfile = (await referralResponse.json()) as {
-      member: { userId: string };
+      member: { userId: string; sponsor: { fullName: string; userId: string } | null };
       purchases: {
         invoices: { invoiceNo: string }[];
         creditNotes: { creditNoteNo: string; invoiceNo: string | null }[];
       }[];
     };
     expect(referralProfile.member.userId).toBe(directReferralUserId);
+    expect(referralProfile.member.sponsor).toEqual({
+      fullName: "Member dashboard sponsor",
+      userId: sponsorUserId,
+    });
     expect(referralProfile.purchases[0].invoices[0].invoiceNo).toBe(referralInvoiceNo);
     expect(referralProfile.purchases[0].creditNotes).toEqual([
       expect.objectContaining({ creditNoteNo: referralCreditNoteNo, invoiceNo: referralInvoiceNo }),

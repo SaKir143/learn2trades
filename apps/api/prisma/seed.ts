@@ -108,7 +108,11 @@ async function seed() {
         status: UserStatus.ACTIVE,
         mustChangePassword: true,
       },
-      update: {},
+      update: {
+        level: 4,
+        status: UserStatus.ACTIVE,
+        blockedAt: null,
+      },
       select: { id: true },
     });
 

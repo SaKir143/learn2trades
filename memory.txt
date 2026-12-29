@@ -3991,6 +3991,42 @@ matching their design structure but retaining the project colors.
 
 - None for the requested dashboard redesign.
 
+## 2026-12-29 — Investigate LT7676057 referral bonus
+
+### Prompt provided
+
+Check the referral bonus rules and explain why LT7676057 shows an Intern bonus
+despite being active only at Starter; do not change code without approval.
+
+### What was built/changed
+
+- No application code or database data was changed.
+- Read the configured `learn2trades_test` database and matched LT7676057's bonus
+  ledger entries to the source activations and wallet transactions.
+- Confirmed the Intern entry for LT7347210's Intern activation is
+  `WASHED_OUT`, with zero gross, fee, and net, and no wallet transaction.
+- Found that the member-income report falls back from zero gross to nominal
+  `amountPaise`, so the washed-out entry appears as Rs. 250 Intern income.
+
+### Files changed
+
+- `memory.txt`
+
+### Tests carried out and results
+
+- Read-only database inspection: PASS; LT7676057 is active at level 1, and the
+  Intern bonus entry is washed out with no payout.
+- No code tests run because no code was changed.
+
+### Decisions
+
+- Treat this as an admin member-income reporting bug, not an Intern bonus
+  payout; wait for explicit approval before implementing a fix.
+
+### Pending items
+
+- Await user approval to correct the report and add focused regression tests. for the requested dashboard redesign.
+
 ## 2026-12-29 — Consistent admin table design
 
 ### Prompt provided
@@ -4643,3 +4679,625 @@ On `/dashboard/packages` in mobile view, show one package card per row.
 ### Pending items
 
 - Verify the one-column layout on a mobile browser/device.
+
+## 2026-12-29 — Reset test database and retain active matrix root
+
+### Prompt provided
+
+Reset the database while preserving admin, package settings, deposit payment
+settings, library settings, and bonus settings. Keep `LT0000001` active at
+position 1 in each of the four tier trees.
+
+### What was built/changed
+
+- Reset operational records in the configured `learn2trades_test` database.
+- Preserved the admin account, four packages, four bonus rules, two company
+  payment settings, 24 library items, and 21 package-library assignments.
+- Preserved `LT0000001` as active at level 1, retained its paid Starter
+  activation and zeroed both wallet balances.
+- Preserved the root matrix node at sequence 1 in each of tiers 1–4.
+- Cleared sessions and member activity, including access records, top-ups,
+  wallet transactions, audit logs, and queued jobs. External media was untouched.
+- Temporarily removed and then restored the immutable wallet-transaction delete
+  trigger so reset data could be cleared; all eight database triggers remain.
+- No application code was changed.
+
+### Files changed
+
+- `memory.txt`
+- Database `learn2trades_test` (not a repository file)
+
+### Tests carried out and results
+
+- Verified the configured database name and `innodb_snapshot_isolation=ON`:
+  PASS.
+- Verified `G:\learning.sql` contains 27 table definitions, 22 insert sections,
+  and 8 trigger definitions with no DROP statements. Its filesystem timestamp is
+  2026-12-29 02:09 +05:30 (not yesterday).
+- Post-reset verification: PASS — one active root user, one retained paid root
+  order, four root tier positions at sequence 1, protected settings row counts
+  unchanged, zero sessions/top-ups/wallet transactions/content-access/jobs, and
+  all eight triggers present.
+- No application tests were run; this was a database-only operation.
+
+### Decisions
+
+- Retained the root's paid Starter order so the active level-1 account remains
+  consistent after the reset.
+- Admin credentials and settings were preserved; sessions were cleared, so
+  admins must sign in again.
+
+### Pending items
+
+- None.
+
+## 2026-12-29 — Investigate Mastery label for root member
+
+### Prompt provided
+
+Investigate why `LT0000001`, present at position 1 in all four matrix tiers,
+shows Starter instead of Mastery in the admin Member List.
+
+### What was built/changed
+
+- Read-only investigation only; no database or application code was changed.
+- The configured test database has `LT0000001` active at level 1, one paid
+  Starter activation order, and matrix root nodes at sequence 1 in tiers 1–4.
+- The Member List derives its package from the latest order with an activation
+  timestamp, rather than from the user's current level. The app seed defines
+  the root account as active at level 4.
+- The report query also does not filter activated orders by paid status, which
+  could show a refunded order as the package in other cases.
+
+### Files changed
+
+- `memory.txt`
+
+### Tests carried out and results
+
+- Read-only database check: PASS — confirmed current root level/order and all
+  four root positions.
+- Source inspection: PASS — traced the Member List API package selection and
+  root seed configuration.
+- No application tests were run; no code was changed.
+
+### Decisions
+
+- The Starter shown matches the current database's level-1 Starter order, so
+  this is not a label-rendering error for the current row. The root's database
+  level differs from the seed's intended Mastery level.
+- No corrective data or code changes were made pending direction.
+
+### Pending items
+
+- Resolved in the following task.
+
+## 2026-12-29 — Restore root Mastery status and package display
+
+### Prompt provided
+
+Fix the root account so `LT0000001` is active in all four tiers in the database
+and app.
+
+### What was built/changed
+
+- Set `LT0000001` to level 4, active, and unblocked in `learn2trades_test`.
+- Verified its root matrix nodes remain at sequence 1 in tiers 1–4.
+- Updated the admin Member List to resolve active package labels from the
+  member's current level; latest paid activation remains the package fallback
+  for level-zero members.
+- Restricted the activation date lookup to paid activated orders.
+- Updated the seed upsert so an existing root is restored to active level 4.
+- Kept the historical paid Starter order unchanged rather than relabeling it as
+  a Mastery purchase.
+
+### Files changed
+
+- `apps/api/src/services/admin-reports.ts`
+- `apps/api/src/services/admin-reports.spec.ts`
+- `apps/api/prisma/seed.ts`
+- `memory.txt`
+- Database `learn2trades_test` (not a repository file)
+
+### Tests carried out and results
+
+- Focused admin report tests: PASS — 3 tests.
+- API typecheck: PASS.
+- Prisma seed typecheck: PASS.
+- Prettier check for the formatted spec and seed files, plus `git diff --check`:
+  PASS. Kept the report service's existing formatting to avoid unrelated
+  whole-file reformatting.
+- API build via `npm run build -w @learn2trades/api`: Prisma client generation
+  failed with Windows `EPERM` while renaming a locked query-engine DLL. Direct
+  `npx nest build` then passed.
+- Live verification: PASS — Member List API returns `Mastery`, status `ACTIVE`,
+  and root positions 1 in all four tiers.
+
+### Decisions
+
+- `User.level` is the source of truth for the current package; root's Starter
+  order remains historical and was not changed.
+- Existing admin sessions and other unrelated worktree changes were untouched.
+
+### Pending items
+
+- Refresh the admin page; restart the API only if the running process does not
+  hot-reload source changes.
+
+## 2026-12-29 — Count placed members in admin tier dashboard
+
+### Prompt provided
+
+Count members actually placed in each matrix tier, include blocked members as
+still present in the tree, rename the dashboard tiles, and keep matrix bonuses
+disabled with Builder, Booster, Leader, and Legacy values unchanged.
+
+### What was built/changed
+
+- The admin dashboard now counts `MatrixNode` placements by tier instead of
+  counting members whose package level exactly equals the tier.
+- Tier tiles are labeled “Placed in Tier 1” through “Placed in Tier 4”.
+- The tier query does not filter blocked users, so blocking does not remove
+  existing placements from these counts.
+- No matrix bonus calculation or Builder/Booster/Leader/Legacy rule was added.
+- No database rows were changed.
+
+### Files changed
+
+- `apps/api/src/services/wallets.ts`
+- `apps/api/src/services/wallets.spec.ts`
+- `apps/web/src/site-pages/WalletPages.tsx`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Full Jest suite: PASS — 15 suites and 73 tests passed; 8 suites and 61 tests
+  were skipped by the existing configuration.
+- API and web typechecks: PASS.
+- API Nest build and Next.js production build: PASS.
+- Root `npm run build` stopped at Prisma client generation with Windows `EPERM`
+  renaming the locked query-engine DLL; the direct API build and web build passed.
+- Live dashboard service verification: PASS — total 1, active 1, and placed
+  counts 1 in each of tiers 1–4.
+
+### Decisions
+
+- Actual matrix placements define the tier-card counts; blocked members remain
+  counted because their nodes are not removed.
+- Existing package referral bonuses are unchanged; matrix bonuses remain disabled.
+
+### Pending items
+
+- None.
+
+## 2026-12-29 — Show pending review queues on admin dashboard
+
+### Prompt provided
+
+Replace the dashboard's Member income report with pending withdrawal, deposit,
+and refund requests.
+
+### What was built/changed
+
+- Removed the Member income report, search, CSV export, and pagination from the
+  admin dashboard.
+- Added pending withdrawal, deposit, and refund request lists with member,
+  amount, request date, and request ID details.
+- Added links from each list to its existing admin review page.
+- Extended the admin dashboard API to return only requests awaiting review,
+  ordered oldest first.
+
+### Files changed
+
+- `apps/api/src/services/wallets.ts`
+- `apps/api/src/services/wallets.spec.ts`
+- `apps/web/src/site-pages/WalletPages.tsx`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Focused wallet service tests: PASS — 1 suite, 11 tests.
+- API and web typechecks: PASS.
+- ESLint on the changed TypeScript files: PASS.
+- Prettier check for `WalletPages.tsx` and `git diff --check`: PASS.
+- A broad Prettier check including `memory.txt` was not applicable because
+  Prettier has no parser for `.txt`; API source files retain their existing
+  formatting.
+
+### Decisions
+
+- Reused existing admin review pages; the dashboard lists requests without
+  duplicating approval or decline actions.
+- Kept all pending requests visible rather than imposing a dashboard-only cap.
+
+### Pending items
+
+- None.
+
+## 2026-12-29 — Add member activation history table
+
+### Prompt provided
+
+Add a member activation history table below the admin activation form, following
+the existing admin table design with search and pagination.
+
+### What was built/changed
+
+- Added a paginated history table showing each paid, activated package order,
+  including member, package, amount, activation time, activating member/admin,
+  and captured payment reference.
+- Added server-side search across member name, ID, mobile, package, and captured
+  payment reference.
+- The table loads newest activations first and refreshes after an admin
+  activation.
+
+### Files changed
+
+- `apps/api/src/services/admin-reports.ts`
+- `apps/api/src/routes/admin-reports.ts`
+- `apps/api/src/services/admin-reports.spec.ts`
+- `apps/web/src/site-pages/WalletPages.tsx`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Focused admin report tests: PASS — 1 suite, 4 tests.
+- API and web typechecks: PASS.
+- ESLint on the changed test and UI files, Prettier on the UI, and
+  `git diff --check`: PASS.
+- ESLint on the API service/route files reports existing unused `argon2` and
+  `adminError` symbols; no unrelated cleanup was made.
+
+### Decisions
+
+- History includes all paid orders with an activation timestamp, not only
+  activations recorded through the admin form.
+- Pagination and search are server-side; the UI shows 20 rows per page.
+
+### Pending items
+
+- None.
+
+## 2026-12-29 — Match empty matrix tree card sizing
+
+### Prompt provided
+
+Make the empty card in the admin matrix tree the same size as a filled node
+card.
+
+### What was built/changed
+
+- Prevented an empty card from stretching to the height of a neighboring
+  expanded subtree.
+- Added a spacer matching the filled node's toggle control so empty and filled
+  cards have the same height.
+
+### Files changed
+
+- `apps/web/src/styles/index.css`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Web production build: PASS.
+- `git diff --check`: PASS.
+- Prettier check reports existing style differences in `index.css`; avoided
+  reformatting the entire stylesheet for this targeted CSS change.
+
+### Decisions
+
+- Applied the fix to the shared matrix tree card styles so admin and member tree
+  views remain consistent.
+
+### Pending items
+
+- None.
+
+## 2026-12-29 — Align filled and empty matrix tree slots
+
+### Prompt provided
+
+Align filled and empty tree cards on the same level, and show connector lines
+only for filled positions.
+
+### What was built/changed
+
+- Empty slots now use the same tree-node layout and spacing as filled nodes,
+  aligning their cards horizontally and vertically across levels.
+- Kept connectors tied to actual matrix nodes; empty slots have no node ID and
+  therefore do not receive a white connector.
+- Preserved the matching empty-card height from the previous UI adjustment.
+
+### Files changed
+
+- `apps/web/src/site-pages/MatrixTreePages.tsx`
+- `apps/web/src/styles/index.css`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Web production build: PASS.
+- Web typecheck: PASS.
+- Prettier check for `MatrixTreePages.tsx` and `git diff --check`: PASS.
+
+### Decisions
+
+- Applied the shared layout to both admin and member tree views for consistency.
+- Connector calculations remain based on actual member-node elements only.
+
+### Pending items
+
+- None.
+
+## 2026-12-29 — Fix matrix tree row alignment
+
+### Prompt provided
+
+Correct the tree view because filled and empty cards were still not aligned in
+straight rows; show connectors only for filled positions.
+
+### What was built/changed
+
+- Set each child row to align its tree nodes at the same top edge, preventing
+  taller branches from shifting sibling cards vertically.
+- Empty positions continue to use the same node spacing and card height as
+  filled nodes.
+- Connector calculations remain limited to elements with actual member node
+  IDs, so empty positions have no white connector.
+
+### Files changed
+
+- `apps/web/src/styles/index.css`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Web production build: PASS.
+- `git diff --check`: PASS.
+
+### Decisions
+
+- Applied the row alignment to the shared matrix tree styles for consistent
+  admin and member views.
+
+### Pending items
+
+- None.
+
+## 2026-12-29 — Fix washed-out member income reporting
+
+### Prompt provided
+
+Correct the washed-out bonus income reporting and add a Washed out column after
+Withdraw balance in the Member Income table.
+
+### What was built/changed
+
+- Excluded washed-out bonus entries from earned package totals, gross, fees, and
+  net income; reported their nominal amount separately.
+- Added the Washed out column to the API response, CSV export, and admin table
+  immediately after Withdraw balance.
+- Added a regression test for washed-out Intern bonus reporting.
+
+### Files changed
+
+- `apps/api/src/services/admin-reports.ts`
+- `apps/api/src/services/admin-reports.spec.ts`
+- `apps/api/src/routes/admin-reports.ts`
+- `apps/web/src/site-pages/AdminReports.tsx`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Focused admin reports tests: PASS (5 tests).
+- API typecheck: PASS.
+- Web typecheck: PASS.
+- `git diff --check` on changed source files: PASS.
+
+### Decisions
+
+- `grossPaise` is authoritative for earned income; `amountPaise` is shown only
+  in the new Washed out total for washed-out bonus entries.
+
+### Pending items
+
+- None..
+
+## 2026-12-29 — Add source members to bonus reports
+
+### Prompt provided
+
+Add From records to the Withdraw Ledger, Washout History, and Referral Bonus
+History reports/views previously identified.
+
+### What was built/changed
+
+- Added the source activation member to admin Withdraw Ledger and Washout
+  History, and included the source field in their CSV exports.
+- Added the source member to the member Referral Bonus History and Withdraw
+  wallet ledger views.
+- Added regression coverage for admin ledger/washout source attribution and
+  member wallet summary source attribution.
+
+### Files changed
+
+- `apps/api/src/services/admin-reports.ts`
+- `apps/api/src/services/admin-reports.spec.ts`
+- `apps/api/src/routes/admin-reports.ts`
+- `apps/api/src/services/wallets.ts`
+- `apps/api/src/services/wallets.integration.spec.ts`
+- `apps/web/src/site-pages/AdminReports.tsx`
+- `apps/web/src/site-pages/WalletPages.tsx`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Focused admin report tests: PASS (7 tests).
+- Isolated MariaDB wallet integration tests: PASS (40 tests).
+- API typecheck: PASS.
+- Web typecheck: PASS.
+- `git diff --check`: PASS.
+
+### Decisions
+
+- For bonuses and washouts, From means the member whose activation generated
+  the ledger entry.
+- Package refunds are labeled "Package refund" in the member Withdraw ledger;
+  unrelated transactions have no member source.
+
+### Pending items
+
+- None.
+
+## 2026-12-29 — Label upgrade Starter bonuses in Withdraw Ledger
+
+### Prompt provided
+
+In the admin Withdraw Ledger, display `T2_UPGRADE`, `T3_UPGRADE`, or
+`T4_UPGRADE` for Starter referral bonuses generated by Intern, Explorer, or
+Mastery activations, without changing code until approval. Approval was later
+given.
+
+### What was built/changed
+
+- Derived the displayed transaction type from the linked Starter ledger entry's
+  source package level.
+- Kept the stored wallet transaction type unchanged.
+- Added regression cases for T2/T3/T4 labels and confirmed regular Starter and
+  Intern bonuses retain `REFERRAL_BONUS`.
+- The existing Withdraw Ledger CSV uses the report row's derived type.
+
+### Files changed
+
+- `apps/api/src/services/admin-reports.ts`
+- `apps/api/src/services/admin-reports.spec.ts`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Focused admin report tests: PASS (11 tests).
+- API typecheck: PASS.
+- `git diff --check`: PASS.
+
+### Decisions
+
+- Use the correctly spelled `UPGRADE` labels requested in the explanation.
+- Apply this as a display transformation only; do not rewrite stored transactions.
+
+### Pending items
+
+- None.
+
+## 2026-12-29 — Add member logout icon and sponsor profile card
+
+### Prompt provided
+
+Add a functional logout icon in the member app header across pages, revoking the
+session and redirecting to login; add a Sponsor Details card below Personal
+details on the member profile.
+
+### What was built/changed
+
+- Added a reusable member logout button that requests a CSRF token, calls the
+  logout endpoint, handles errors, and redirects to login after success.
+- Added the button to member page headers, home, wallet, packages, library, and
+  member matrix pages; removed the duplicate profile-page sign-out control.
+- Included the authenticated member's sponsor name and ID in the profile API
+  and displayed them in a Sponsor details card, with a no-sponsor fallback.
+- Added integration assertions for sponsor details and the null-sponsor case.
+
+### Files changed
+
+- `apps/web/src/site-pages/MemberLogoutButton.tsx`
+- `apps/web/src/site-pages/MemberPages.tsx`
+- `apps/web/src/site-pages/WalletPages.tsx`
+- `apps/web/src/site-pages/ContentPages.tsx`
+- `apps/web/src/site-pages/MatrixTreePages.tsx`
+- `apps/web/src/styles/member-dashboard.css`
+- `apps/web/src/styles/index.css`
+- `apps/api/src/routes/member.ts`
+- `apps/api/src/routes/member.integration.spec.ts`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Member MariaDB integration tests: PASS (7 tests).
+- API typecheck: PASS.
+- Web typecheck: PASS.
+- Web production build: PASS.
+- `git diff --check`: PASS.
+
+### Decisions
+
+- Use the existing session-revoking logout API, preserving server-side logout
+  behavior and showing failures at the logout control.
+- Display "No sponsor" and an em dash for root accounts without a sponsor.
+
+### Pending items
+
+- None.
+
+## 2026-12-29 — Align member home logout icon
+
+### Prompt provided
+
+Fix the logout icon placement on the member home page; its placement on other
+pages was already correct.
+
+### What was built/changed
+
+- Applied auto left margin to the home-header logout control wrapper so it stays
+  at the far right after the welcome text.
+
+### Files changed
+
+- `apps/web/src/styles/member-dashboard.css`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Web production build: PASS.
+- `git diff --check`: PASS.
+
+### Decisions
+
+- Limited the alignment rule to the member home header to preserve all other
+  pages' existing logout placement.
+
+### Pending items
+
+- None.
+
+## 2026-12-29 — Use requested shutdown logout icon
+
+### Prompt provided
+
+Use `html/assets/icons/shutdown-icon.svg` for the member logout button.
+
+### What was built/changed
+
+- Added the supplied icon to the web app's public assets and switched the shared
+  logout button to use it.
+- Disabled the existing icon color filter so its red background and white
+  shutdown symbol remain intact.
+
+### Files changed
+
+- `apps/web/public/assets/icons/shutdown-icon.svg`
+- `apps/web/src/site-pages/MemberLogoutButton.tsx`
+- `apps/web/src/styles/member-dashboard.css`
+- `memory.txt`
+
+### Tests carried out and results
+
+- Web production build: PASS.
+- `git diff --check`: PASS.
+
+### Decisions
+
+- The source icon is in the repository's `html` directory, so it was added to
+  Next.js `public/assets/icons` for browser serving.
+
+### Pending items
+
+- None.

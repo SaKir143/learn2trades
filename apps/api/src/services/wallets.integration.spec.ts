@@ -721,7 +721,7 @@ integrationSuite("Part 6 wallets and activation on MariaDB 12.3", () => {
 
     const bonusSourceOrder = await prisma.order.create({
       data: {
-        userId: members.bonusMember.id,
+        userId: members.recipientA.id,
         packageId: starter.id,
         pricePaise: starter.pricePaise,
         gstRate: starter.gstRate,
@@ -730,7 +730,7 @@ integrationSuite("Part 6 wallets and activation on MariaDB 12.3", () => {
     await prisma.ledgerEntry.create({
       data: {
         beneficiaryId: members.bonusMember.id,
-        type: "PENDING_TEST_BONUS",
+        type: "STARTER",
         amountPaise: 70_000,
         sourceOrderId: bonusSourceOrder.id,
         status: LedgerEntryStatus.PENDING,
@@ -748,6 +748,26 @@ integrationSuite("Part 6 wallets and activation on MariaDB 12.3", () => {
       create: { userId: members.bonusMember.id, type: WalletType.WITHDRAW },
       update: {},
     });
+    const releasedBonusSourceOrder = await prisma.order.create({
+      data: {
+        userId: members.recipientB.id,
+        packageId: intern.id,
+        pricePaise: intern.pricePaise,
+        gstRate: intern.gstRate,
+      },
+    });
+    const releasedBonusEntry = await prisma.ledgerEntry.create({
+      data: {
+        beneficiaryId: members.bonusMember.id,
+        type: "INTERN",
+        amountPaise: 25_000,
+        grossPaise: 25_000,
+        feePaise: 2_500,
+        netPaise: 22_500,
+        sourceOrderId: releasedBonusSourceOrder.id,
+        status: LedgerEntryStatus.AVAILABLE,
+      },
+    });
     await prisma.$transaction(async (transaction) => {
       await transaction.wallet.update({
         where: { id: bonusWallet.id },
@@ -757,7 +777,18 @@ integrationSuite("Part 6 wallets and activation on MariaDB 12.3", () => {
         data: {
           walletId: bonusWallet.id,
           direction: WalletDirection.CREDIT,
-          amountPaise: 100_000,
+          amountPaise: 22_500,
+          type: "REFERRAL_BONUS",
+          referenceType: "ledger_entry",
+          referenceId: releasedBonusEntry.id,
+          idempotencyKey: `wallet-test-bonus:${randomUUID()}`,
+        },
+      });
+      await transaction.walletTransaction.create({
+        data: {
+          walletId: bonusWallet.id,
+          direction: WalletDirection.CREDIT,
+          amountPaise: 77_500,
           type: "AVAILABLE_BONUS_FIXTURE",
           referenceType: "test_fixture",
           referenceId: randomUUID().replaceAll("-", "").slice(0, 30),
@@ -768,6 +799,22 @@ integrationSuite("Part 6 wallets and activation on MariaDB 12.3", () => {
     const bonusSummary = await getWalletSummary(members.bonusMember.id);
     expect(bonusSummary.pendingBonusPaise).toBe(70_000);
     expect(bonusSummary.wallets.withdraw.balancePaise).toBe(100_000);
+    expect(bonusSummary.bonusEntries).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: "STARTER",
+          from: expect.stringContaining(members.recipientA.userId),
+        }),
+      ]),
+    );
+    expect(bonusSummary.recentEntries).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: "REFERRAL_BONUS",
+          from: expect.stringContaining(members.recipientB.userId),
+        }),
+      ]),
+    );
     await expect(
       requestWithdrawal(members.bonusMember.id, 49_900, randomUUID()),
     ).rejects.toMatchObject({ status: 400 });
