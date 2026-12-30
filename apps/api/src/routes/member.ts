@@ -1,11 +1,5 @@
 import argon2 from "argon2";
-import {
-  LedgerEntryStatus,
-  Prisma,
-  UserStatus,
-  WalletDirection,
-  WalletType,
-} from "@prisma/client";
+import { LedgerEntryStatus, Prisma, UserStatus, WalletDirection, WalletType } from "@prisma/client";
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
@@ -18,6 +12,7 @@ import {
   KycConfigurationError,
   maskKycDetails,
 } from "../services/kyc.js";
+import { getMemberMatrixBonusProgress, getMemberMatrixBonusSummary } from "../services/matrix.js";
 import { REFERRAL_BONUS_TYPES } from "../services/wallet-bonus.js";
 
 export const memberRouter = Router();
@@ -38,11 +33,27 @@ const passwordSchema = z
   });
 
 const kycSchema = z.object({
-  pan: z.string().trim().toUpperCase().regex(/^[A-Z]{5}[0-9]{4}[A-Z]$/, "Enter a valid PAN"),
+  pan: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z]{5}[0-9]{4}[A-Z]$/, "Enter a valid PAN"),
   accountHolderName: z.string().trim().min(2).max(120),
-  accountNumber: z.string().trim().regex(/^[0-9]{9,18}$/, "Enter a valid account number"),
-  ifsc: z.string().trim().toUpperCase().regex(/^[A-Z]{4}0[A-Z0-9]{6}$/, "Enter a valid IFSC code"),
-  upiNumber: z.string().trim().regex(/^[0-9]{10,15}$/).optional().or(z.literal("")),
+  accountNumber: z
+    .string()
+    .trim()
+    .regex(/^[0-9]{9,18}$/, "Enter a valid account number"),
+  ifsc: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z]{4}0[A-Z0-9]{6}$/, "Enter a valid IFSC code"),
+  upiNumber: z
+    .string()
+    .trim()
+    .regex(/^[0-9]{10,15}$/)
+    .optional()
+    .or(z.literal("")),
   upiId: z.string().trim().max(255).optional().or(z.literal("")),
 });
 
@@ -129,16 +140,29 @@ memberRouter.get("/bonuses", requireAuth, async (request, response, next) => {
       walletTotals.find((row) => row.direction === WalletDirection.CREDIT)?._sum.amountPaise ?? 0;
     const totalTakenPaise =
       walletTotals.find((row) => row.direction === WalletDirection.DEBIT)?._sum.amountPaise ?? 0;
+    const matrixBonusSummary = await getMemberMatrixBonusSummary(memberId);
 
     response.json({
       totals,
       byType,
+      matrixByTier: matrixBonusSummary.byTier,
       metrics: {
         totalEarnedPaise,
         totalTakenPaise,
         balancePaise: withdrawWallet?.balancePaise ?? 0,
       },
     });
+  } catch (error) {
+    next(error);
+  }
+});
+
+memberRouter.get("/matrix-bonuses/:tier", requireAuth, async (request, response, next) => {
+  try {
+    const memberId = getMemberId(request as AuthRequest, response);
+    if (!memberId) return;
+    const tier = z.coerce.number().int().min(1).max(4).parse(request.params.tier);
+    response.json(await getMemberMatrixBonusProgress(memberId, tier));
   } catch (error) {
     next(error);
   }
@@ -300,10 +324,7 @@ memberRouter.get("/team", requireAuth, async (request, response, next) => {
         sponsorId: memberId,
         ...(search
           ? {
-              OR: [
-                { fullName: { contains: search } },
-                { userId: { contains: search } },
-              ],
+              OR: [{ fullName: { contains: search } }, { userId: { contains: search } }],
             }
           : {}),
       },

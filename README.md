@@ -188,9 +188,9 @@ queued in the MariaDB jobs table and retried through the secret-protected
 ### Matrix placement and tree views
 
 Matrix placement runs after the activation or transaction that ends a Starter refund
-right commits, with secret-protected `POST /jobs/place-matrix` as retry. Placement is not
-a bonus calculation. Each tier is serialized and retried through the shared transaction
-helper. Tiers 2-4 place immediately in activation order. Tier 1 places as soon as the
+right commits, with secret-protected `POST /jobs/place-matrix` as retry. Each tier is
+serialized and retried through the shared transaction helper. Tiers 2-4 place immediately
+in activation order. Tier 1 places as soon as the
 Starter refund right ends by content access, upgrade, or 24 hours, unless the member has
 a pending request or another request is still allowed after decline. There is no 24-hour
 minimum, and a held member does not block later eligible placements. If an unplaced
@@ -203,6 +203,43 @@ Admins can inspect the complete trees at `/admin/matrix-tree`; member views at
 are loaded on demand, with expand-all supported for trees up to 1,000 members. API
 admin tree endpoints are protected by `requireAdmin`, and the Next.js admin route
 verifies the session on the server.
+
+### Matrix tier bonuses (Part 12C)
+
+Each placed node earns from descendants exactly 1, 3, 6, 10, and 15 levels below it.
+Other relative levels do not pay. A batch pays only when its full position count is
+reached:
+
+| Relative level | Positions per batch | Maximum batches | Builder gross per batch |
+| -------------- | ------------------: | --------------: | ----------------------: |
+| 1              |                   2 |               1 |                 Rs. 100 |
+| 3              |                   4 |               2 |                 Rs. 300 |
+| 6              |                   8 |               8 |                 Rs. 250 |
+| 10             |                  32 |              32 |               Rs. 1,875 |
+| 15             |                  64 |             512 |               Rs. 1,875 |
+
+Booster, Leader, and Legacy pay 2x, 4x, and 10x Builder respectively. A completed
+batch is recorded once using the unique member/tier/level/batch key, and its gross,
+10% fee, and net are stored in paise. The net is credited immediately to the member's
+Withdraw wallet; the 5% withdrawal deduction is applied only when withdrawing.
+Placement alone qualifies, including LT0000001 and blocked members. The trees stop at
+relative level 15 and members cannot re-enter.
+
+Placement transactions update each ancestor's eligible-level count and record any
+completed batches in the same retryable transaction. The member tier pages and Admin
+Member Income report read these records; wallet ledgers identify credits as
+`MATRIX_BONUS`. `MATRIX_BONUS_ENABLED` defaults to on in development/test and off in
+production; an explicit `true` or `false` overrides that default.
+
+The one-time backfill defaults to dry-run and is guarded to local MariaDB 12.3
+``learn2trades_test` on port 3307 only. Review the dry-run totals before applying; reruns
+do not duplicate batch records or wallet credits:
+
+```powershell
+npm run prisma:deploy -w @learn2trades/api
+npm run matrix:bonus-backfill -w @learn2trades/api -- --dry-run
+npm run matrix:bonus-backfill -w @learn2trades/api -- --apply
+```
 
 The test data script defaults to 30 clearly labeled sample accounts, covers all
 package levels, and uses the real placement service with test timestamps. It refuses

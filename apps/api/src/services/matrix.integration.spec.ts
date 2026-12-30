@@ -6,8 +6,10 @@ import jwt from "jsonwebtoken";
 import { UserStatus } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
 import { jobsRouter } from "../routes/jobs.js";
+import { memberRouter } from "../routes/member.js";
 import { adminMatrixRouter, memberMatrixRouter } from "../routes/matrix.js";
 import { getMatrixNodeChildren, getMatrixQueueHold, processMatrixPlacements } from "./matrix.js";
+import { applyMatrixBonusBackfill, previewMatrixBonusBackfill } from "./matrix-bonus-backfill.js";
 
 const runIntegration = process.env.RUN_MARIADB_MATRIX === "1";
 const integrationSuite = runIntegration ? describe : describe.skip;
@@ -162,6 +164,7 @@ integrationSuite("Part 10 matrix placement and trees on MariaDB 12.3", () => {
     app.use(express.json());
     app.use(cookieParser());
     app.use("/api/matrix", memberMatrixRouter);
+    app.use("/api/member", memberRouter);
     app.use("/api/admin/matrix", adminMatrixRouter);
     app.use("/jobs", jobsRouter);
     server = createServer(app);
@@ -180,6 +183,166 @@ integrationSuite("Part 10 matrix placement and trees on MariaDB 12.3", () => {
       );
     }
     await prisma.$disconnect();
+  });
+
+  it("credits tier bonuses once for concurrent placements and exposes member progress", async () => {
+    const now = new Date();
+    const parent = await createMember(nextUserId());
+    const sibling = await createMember(nextUserId());
+    await createActivation({ userId: parent.id, tier: 2, activatedAt: now });
+    await createActivation({
+      userId: sibling.id,
+      tier: 2,
+      activatedAt: new Date(now.getTime() + 1),
+    });
+    expect((await processMatrixPlacements(new Date(now.getTime() + 2))).placedByTier[2]).toBe(2);
+
+    const firstChild = await createMember(nextUserId());
+    const secondChild = await createMember(nextUserId());
+    await prisma.user.update({ where: { id: secondChild.id }, data: { blockedAt: now } });
+    await createActivation({
+      userId: firstChild.id,
+      tier: 2,
+      activatedAt: new Date(now.getTime() + 3),
+    });
+    await createActivation({
+      userId: secondChild.id,
+      tier: 2,
+      activatedAt: new Date(now.getTime() + 4),
+    });
+    const concurrent = await Promise.all([
+      processMatrixPlacements(new Date(now.getTime() + 10)),
+      processMatrixPlacements(new Date(now.getTime() + 10)),
+    ]);
+    expect(concurrent.reduce((total, result) => total + result.placedByTier[2]!, 0)).toBe(2);
+
+    const parentBatches = await prisma.matrixBonusBatch.findMany({
+      where: { memberId: parent.id, tier: 2, relativeLevel: 1 },
+      select: { grossPaise: true, feePaise: true, netPaise: true },
+    });
+    expect(parentBatches).toEqual([{ grossPaise: 20_000, feePaise: 2_000, netPaise: 18_000 }]);
+    expect(
+      await prisma.matrixBonusBatch.count({
+        where: { memberId: rootId, tier: 2, relativeLevel: 1 },
+      }),
+    ).toBe(1);
+    const wallet = await prisma.wallet.findUnique({
+      where: { userId_type: { userId: parent.id, type: "WITHDRAW" } },
+      select: { id: true, balancePaise: true },
+    });
+    expect(wallet?.balancePaise).toBe(18_000);
+    const walletTotals = await prisma.walletTransaction.groupBy({
+      by: ["direction"],
+      where: { walletId: wallet!.id },
+      _sum: { amountPaise: true },
+    });
+    expect(wallet?.balancePaise).toBe(
+      (walletTotals.find((row) => row.direction === "CREDIT")?._sum.amountPaise ?? 0) -
+        (walletTotals.find((row) => row.direction === "DEBIT")?._sum.amountPaise ?? 0),
+    );
+
+    const memberToken = await addToken("member", parent.id);
+    const progressResponse = await fetch(`${baseUrl}/api/member/matrix-bonuses/2`, {
+      headers: { Cookie: `access_token=${memberToken}` },
+    });
+    expect(progressResponse.status).toBe(200);
+    const progress = (await progressResponse.json()) as {
+      totals: { grossPaise: number; feePaise: number; netPaise: number };
+      levels: Array<{ relativeLevel: number; placedCount: number; completedBatches: number }>;
+    };
+    expect(progress.totals).toEqual({ grossPaise: 20_000, feePaise: 2_000, netPaise: 18_000 });
+    expect(progress.levels.find((level) => level.relativeLevel === 1)).toMatchObject({
+      placedCount: 2,
+      completedBatches: 1,
+    });
+    const bonusSummaryResponse = await fetch(`${baseUrl}/api/member/bonuses`, {
+      headers: { Cookie: `access_token=${memberToken}` },
+    });
+    expect(bonusSummaryResponse.status).toBe(200);
+    expect(await bonusSummaryResponse.json()).toMatchObject({
+      matrixByTier: { 2: { grossPaise: 20_000, feePaise: 2_000, netPaise: 18_000 } },
+    });
+
+    const walletBeforeRepeat = wallet?.balancePaise;
+    const repeat = await processMatrixPlacements(new Date(now.getTime() + 20));
+    expect(repeat.placedByTier[2]).toBe(0);
+    expect(
+      await prisma.matrixBonusBatch.count({
+        where: { memberId: parent.id, tier: 2, relativeLevel: 1 },
+      }),
+    ).toBe(1);
+    expect(
+      (
+        await prisma.wallet.findUnique({
+          where: { userId_type: { userId: parent.id, type: "WITHDRAW" } },
+          select: { balancePaise: true },
+        })
+      )?.balancePaise,
+    ).toBe(walletBeforeRepeat);
+  });
+
+  it("backfills placement-only earnings once and is safe to rerun", async () => {
+    const rootNode = await prisma.matrixNode.findUnique({
+      where: { tier_userId: { tier: 3, userId: rootId } },
+      select: { id: true },
+    });
+    if (!rootNode) throw new Error("Tier 3 company root is missing");
+    const left = await createMember(nextUserId());
+    const right = await createMember(nextUserId());
+    await prisma.matrixNode.createMany({
+      data: [
+        {
+          id: `backfill-left-${randomUUID().slice(0, 8)}`,
+          tier: 3,
+          userId: left.id,
+          parentId: rootNode.id,
+          side: "left",
+          sequenceNo: 2,
+        },
+        {
+          id: `backfill-right-${randomUUID().slice(0, 8)}`,
+          tier: 3,
+          userId: right.id,
+          parentId: rootNode.id,
+          side: "right",
+          sequenceNo: 3,
+        },
+      ],
+    });
+
+    const dryRun = await previewMatrixBonusBackfill();
+    expect(dryRun.dryRun).toBe(true);
+    expect(dryRun.tiers.find((row) => row.tier === 3)).toMatchObject({
+      plannedBatches: 1,
+      grossPaise: 40_000,
+      feePaise: 4_000,
+      netPaise: 36_000,
+    });
+    const before = await prisma.wallet.findUnique({
+      where: { userId_type: { userId: rootId, type: "WITHDRAW" } },
+      select: { balancePaise: true },
+    });
+
+    const firstApply = await applyMatrixBonusBackfill();
+    expect(firstApply.tiers.find((row) => row.tier === 3)?.plannedBatches).toBe(1);
+    const afterFirstApply = await prisma.wallet.findUnique({
+      where: { userId_type: { userId: rootId, type: "WITHDRAW" } },
+      select: { balancePaise: true },
+    });
+    expect(afterFirstApply?.balancePaise).toBe((before?.balancePaise ?? 0) + 36_000);
+
+    const secondApply = await applyMatrixBonusBackfill();
+    expect(secondApply.tiers.every((row) => row.plannedBatches === 0)).toBe(true);
+    const afterSecondApply = await prisma.wallet.findUnique({
+      where: { userId_type: { userId: rootId, type: "WITHDRAW" } },
+      select: { balancePaise: true },
+    });
+    expect(afterSecondApply?.balancePaise).toBe(afterFirstApply?.balancePaise);
+    expect(
+      await prisma.matrixBonusBatch.count({
+        where: { memberId: rootId, tier: 3, relativeLevel: 1 },
+      }),
+    ).toBe(1);
   });
 
   it("places eligible tiers immediately, skips held Tier 1 members, and places Raja before Kumar", async () => {
@@ -264,6 +427,15 @@ integrationSuite("Part 10 matrix placement and trees on MariaDB 12.3", () => {
       });
     }
 
+    const nextPositionByTier = new Map<number, number>();
+    for (const tier of [2, 3, 4]) {
+      const lastNode = await prisma.matrixNode.findFirst({
+        where: { tier },
+        orderBy: { sequenceNo: "desc" },
+        select: { sequenceNo: true },
+      });
+      nextPositionByTier.set(tier, (lastNode?.sequenceNo ?? 0) + 1);
+    }
     const firstRun = await processMatrixPlacements(now);
     expect(firstRun.placedByTier[1]).toBe(4);
     expect(firstRun.placedByTier[2]).toBe(1);
@@ -332,8 +504,15 @@ integrationSuite("Part 10 matrix placement and trees on MariaDB 12.3", () => {
       const node = await prisma.matrixNode.findUniqueOrThrow({
         where: { tier_userId: { tier, userId: member.id } },
       });
-      expect(node.sequenceNo).toBe(2);
-      expect(node.side).toBe("left");
+      const expectedSequenceNo = nextPositionByTier.get(tier);
+      if (!expectedSequenceNo) throw new Error(`Missing expected tier ${tier} position`);
+      expect(node.sequenceNo).toBe(expectedSequenceNo);
+      expect(node.side).toBe(expectedSequenceNo % 2 === 0 ? "left" : "right");
+      const expectedParent = await prisma.matrixNode.findUnique({
+        where: { tier_sequenceNo: { tier, sequenceNo: Math.floor(expectedSequenceNo / 2) } },
+        select: { id: true },
+      });
+      expect(node.parentId).toBe(expectedParent?.id);
     }
 
     const beforeWindowEnd = await processMatrixPlacements(new Date(now.getTime() + 30 * 60 * 1000));

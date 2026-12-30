@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
+import { isMatrixBonusEnabled } from "../config/environment.js";
 import { prisma } from "../lib/prisma.js";
 import { withTransaction } from "../lib/transaction.js";
+import {
+  getMatrixBonusLevel,
+  getMatrixBonusPayout,
+  getMatrixBonusPositionCount,
+  MATRIX_BONUS_LEVELS,
+} from "./matrix-bonus.js";
+import { syncMatrixBonusProgress, type MatrixBonusProgressCount } from "./matrix-bonus-ledger.js";
 
 const ROOT_MEMBER_USER_ID = "LT0000001";
 const MAX_TREE_DEPTH = 1000;
@@ -345,10 +353,12 @@ function findOpenSlot(startId: string, childrenByParent: Map<string, MatrixNodeD
 function addNodeToIndexes(
   node: MatrixNodeData,
   nodesByUser: Map<string, MatrixNodeData>,
+  nodesById: Map<string, MatrixNodeData>,
   nodesBySequence: Map<number, MatrixNodeData>,
   childrenByParent: Map<string, MatrixNodeData[]>,
 ) {
   nodesByUser.set(node.userId, node);
+  nodesById.set(node.id, node);
   nodesBySequence.set(node.sequenceNo, node);
   if (node.parentId) {
     const siblings = childrenByParent.get(node.parentId) ?? [];
@@ -471,10 +481,11 @@ async function placeTier(tier: number, now: Date) {
       select: { id: true, userId: true, parentId: true, side: true, sequenceNo: true },
     });
     const nodesByUser = new Map<string, MatrixNodeData>();
+    const nodesById = new Map<string, MatrixNodeData>();
     const nodesBySequence = new Map<number, MatrixNodeData>();
     const childrenByParent = new Map<string, MatrixNodeData[]>();
     for (const node of existing) {
-      addNodeToIndexes(node, nodesByUser, nodesBySequence, childrenByParent);
+      addNodeToIndexes(node, nodesByUser, nodesById, nodesBySequence, childrenByParent);
     }
 
     let nextSequenceNo =
@@ -563,7 +574,7 @@ async function placeTier(tier: number, now: Date) {
         sequenceNo: nextSequenceNo,
       };
       pendingNodes.push({ ...node, tier, createdAt: now });
-      addNodeToIndexes(node, nodesByUser, nodesBySequence, childrenByParent);
+      addNodeToIndexes(node, nodesByUser, nodesById, nodesBySequence, childrenByParent);
       nextSequenceNo += 1;
       placed += 1;
       return node;
@@ -595,13 +606,43 @@ async function placeTier(tier: number, now: Date) {
           sequenceNo: nextSequenceNo,
         };
         pendingNodes.push({ ...node, tier, createdAt: now });
-        addNodeToIndexes(node, nodesByUser, nodesBySequence, childrenByParent);
+        addNodeToIndexes(node, nodesByUser, nodesById, nodesBySequence, childrenByParent);
         nextSequenceNo += 1;
         placed += 1;
       }
     }
     if (pendingNodes.length > 0) {
       await transaction.matrixNode.createMany({ data: pendingNodes });
+      const progressCounts = new Map<string, MatrixBonusProgressCount>();
+      for (const descendant of pendingNodes) {
+        let ancestorId = descendant.parentId;
+        for (let relativeLevel = 1; relativeLevel <= 15 && ancestorId; relativeLevel += 1) {
+          const ancestor = nodesById.get(ancestorId);
+          if (!ancestor) throw new Error(`Matrix parent ${ancestorId} was not found`);
+          if (getMatrixBonusLevel(relativeLevel)) {
+            const key = `${ancestor.id}:${relativeLevel}`;
+            const current = progressCounts.get(key);
+            if (current) {
+              current.memberCount += 1;
+            } else {
+              progressCounts.set(key, {
+                nodeId: ancestor.id,
+                memberId: ancestor.userId,
+                relativeLevel,
+                memberCount: 1,
+              });
+            }
+          }
+          ancestorId = ancestor.parentId;
+        }
+      }
+      await syncMatrixBonusProgress(
+        transaction,
+        tier,
+        [...progressCounts.values()],
+        "increment",
+        isMatrixBonusEnabled(process.env),
+      );
     }
     return placed;
   });
@@ -617,4 +658,80 @@ export async function processMatrixPlacements(now = new Date()) {
     placed: Object.values(placedByTier).reduce((total, count) => total + count, 0),
     placedByTier,
   };
+}
+
+export async function getMemberMatrixBonusSummary(memberId: string) {
+  const grouped = await prisma.matrixBonusBatch.groupBy({
+    by: ["tier"],
+    where: { memberId },
+    _sum: { grossPaise: true, feePaise: true, netPaise: true },
+  });
+  const byTier = Object.fromEntries(
+    [1, 2, 3, 4].map((tier) => [tier, { grossPaise: 0, feePaise: 0, netPaise: 0 }]),
+  ) as Record<number, { grossPaise: number; feePaise: number; netPaise: number }>;
+  for (const row of grouped) {
+    byTier[row.tier] = {
+      grossPaise: row._sum.grossPaise ?? 0,
+      feePaise: row._sum.feePaise ?? 0,
+      netPaise: row._sum.netPaise ?? 0,
+    };
+  }
+  return { byTier };
+}
+
+export async function getMemberMatrixBonusProgress(memberId: string, tier: number) {
+  validateTier(tier);
+  const [node, groupedBatches] = await Promise.all([
+    prisma.matrixNode.findUnique({
+      where: { tier_userId: { tier, userId: memberId } },
+      select: { id: true },
+    }),
+    prisma.matrixBonusBatch.groupBy({
+      by: ["relativeLevel"],
+      where: { memberId, tier },
+      _sum: { grossPaise: true, feePaise: true, netPaise: true },
+      _count: { _all: true },
+    }),
+  ]);
+  const storedProgress = node
+    ? await prisma.matrixBonusProgress.findMany({
+        where: { nodeId: node.id },
+        select: { relativeLevel: true, memberCount: true },
+      })
+    : [];
+  const progressByLevel = new Map(
+    storedProgress.map((row) => [row.relativeLevel, row.memberCount]),
+  );
+  const batchesByLevel = new Map(groupedBatches.map((row) => [row.relativeLevel, row]));
+  const levels = MATRIX_BONUS_LEVELS.map((rule) => {
+    const payout = getMatrixBonusPayout(tier, rule.relativeLevel);
+    if (!payout) throw new Error(`Matrix bonus rule for tier ${tier} is missing`);
+    const batches = batchesByLevel.get(rule.relativeLevel);
+    const placedCount = progressByLevel.get(rule.relativeLevel) ?? 0;
+    const totalPositions = getMatrixBonusPositionCount(rule.relativeLevel);
+    return {
+      relativeLevel: rule.relativeLevel,
+      batchSize: rule.batchSize,
+      batchesPerLevel: rule.batchesPerLevel,
+      placedCount,
+      totalPositions,
+      progressPercent: Math.min(100, (placedCount / totalPositions) * 100),
+      completedBatches: batches?._count._all ?? 0,
+      grossPerBatchPaise: payout.grossPaise,
+      feePerBatchPaise: payout.feePaise,
+      netPerBatchPaise: payout.netPaise,
+      earnedGrossPaise: batches?._sum.grossPaise ?? 0,
+      earnedFeePaise: batches?._sum.feePaise ?? 0,
+      earnedNetPaise: batches?._sum.netPaise ?? 0,
+    };
+  });
+  const totals = levels.reduce(
+    (sum, level) => ({
+      grossPaise: sum.grossPaise + level.earnedGrossPaise,
+      feePaise: sum.feePaise + level.earnedFeePaise,
+      netPaise: sum.netPaise + level.earnedNetPaise,
+    }),
+    { grossPaise: 0, feePaise: 0, netPaise: 0 },
+  );
+  return { tier, placed: Boolean(node), totals, levels };
 }

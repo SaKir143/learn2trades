@@ -2,7 +2,12 @@ import "dotenv/config";
 import { randomInt, randomUUID } from "node:crypto";
 import { UserStatus } from "@prisma/client";
 import { prisma } from "../src/lib/prisma.js";
+import { withTransaction } from "../src/lib/transaction.js";
 import { assertSafeMatrixTestDatabase } from "../src/services/matrix-test-data-guard.js";
+import {
+  countMatrixBonusProgress,
+  syncMatrixBonusProgress,
+} from "../src/services/matrix-bonus-ledger.js";
 import { processMatrixPlacements } from "../src/services/matrix.js";
 
 const ROOT_MEMBER_USER_ID = "LT0000001";
@@ -56,14 +61,14 @@ async function cleanSampleData() {
   const sampleNodes = await prisma.matrixNode.findMany({
     where: { userId: { in: ids } },
     orderBy: [{ tier: "asc" }, { sequenceNo: "desc" }],
-    select: { id: true },
+    select: { id: true, tier: true },
   });
   const nodeIds = sampleNodes.map(({ id }) => id);
-  const externalChildren = await prisma.matrixNode.count({
-    where: { parentId: { in: nodeIds }, userId: { notIn: ids } },
+  const sampleBonusBatches = await prisma.matrixBonusBatch.count({
+    where: { memberId: { in: ids } },
   });
-  if (externalChildren > 0) {
-    throw new Error("Cannot clean sample nodes that have non-sample members below them");
+  if (sampleBonusBatches > 0) {
+    throw new Error("Cannot clean sample accounts that have matrix bonus batch records");
   }
 
   const sampleOrders = await prisma.order.findMany({
@@ -71,9 +76,43 @@ async function cleanSampleData() {
     select: { id: true },
   });
   const orderIds = sampleOrders.map(({ id }) => id);
-  for (const { id: nodeId } of sampleNodes) {
-    await prisma.matrixNode.delete({ where: { id: nodeId } });
-  }
+  await withTransaction(prisma, async (transaction) => {
+    const roots = await transaction.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM matrix_nodes
+      WHERE tier IN (1, 2, 3, 4) AND sequence_no = 1
+      ORDER BY tier
+      FOR UPDATE
+    `;
+    if (roots.length !== 4) {
+      throw new Error("All four matrix roots must exist before sample cleanup");
+    }
+    if (nodeIds.length > 0) {
+      const externalChildren = await transaction.matrixNode.count({
+        where: { parentId: { in: nodeIds }, userId: { notIn: ids } },
+      });
+      if (externalChildren > 0) {
+        throw new Error("Cannot clean sample nodes that have non-sample members below them");
+      }
+      await transaction.matrixBonusProgress.deleteMany({ where: { nodeId: { in: nodeIds } } });
+    }
+    for (const { id: nodeId } of sampleNodes) {
+      await transaction.matrixNode.delete({ where: { id: nodeId } });
+    }
+    for (const tier of [1, 2, 3, 4]) {
+      const remainingNodes = await transaction.matrixNode.findMany({
+        where: { tier },
+        orderBy: { sequenceNo: "asc" },
+        select: { id: true, userId: true, parentId: true },
+      });
+      await syncMatrixBonusProgress(
+        transaction,
+        tier,
+        countMatrixBonusProgress(remainingNodes),
+        "replace",
+        false,
+      );
+    }
+  });
   if (orderIds.length > 0) {
     await prisma.refund.deleteMany({ where: { orderId: { in: orderIds } } });
     await prisma.order.deleteMany({ where: { id: { in: orderIds } } });
@@ -188,9 +227,17 @@ async function createSampleData(count: number) {
   const sampleIds = accounts.map(({ id }) => id);
   await assertNoUnplacedExistingActivations(sampleIds);
   const placementTime = new Date(now.getTime() + 24 * 60 * 60 * 1000);
-  const placement = await processMatrixPlacements(placementTime);
+  const previousMatrixBonusSwitch = process.env.MATRIX_BONUS_ENABLED;
+  process.env.MATRIX_BONUS_ENABLED = "false";
+  let placement: Awaited<ReturnType<typeof processMatrixPlacements>>;
+  try {
+    placement = await processMatrixPlacements(placementTime);
+  } finally {
+    if (previousMatrixBonusSwitch === undefined) delete process.env.MATRIX_BONUS_ENABLED;
+    else process.env.MATRIX_BONUS_ENABLED = previousMatrixBonusSwitch;
+  }
   console.info(
-    `Created ${count} TEST MATRIX SAMPLE accounts across all four package levels; placed ${placement.placed} matrix nodes.`,
+    `Created ${count} TEST MATRIX SAMPLE accounts across all four package levels; placed ${placement.placed} matrix nodes without issuing bonuses.`,
   );
 }
 

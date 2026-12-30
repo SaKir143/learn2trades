@@ -69,8 +69,24 @@ before moving to the next.
   bonus on upgrades. Cancelling an access warning changes nothing; washed-out and
   cancelled bonuses are never released. A pending Starter refund or its post-decline
   retry window holds related bonuses until the right finally ends.
-- Part 10 matrix placement is placement/viewing only; never calculate matrix bonuses.
-  Keep four 2-matrix trees with LT0000001 at position 1 in every tier and one node per
+- Part 10 defines placement and tree views. Part 12C adds matrix bonuses: for a member
+  placed in a tier, count descendants exactly 1, 3, 6, 10, and 15 levels below. Other
+  relative levels pay zero. Batch sizes are 2, 4, 8, 32, and 64 positions respectively;
+  partial batches pay nothing, and the maximum batches per level are 1, 2, 8, 32, and 512. Builder gross per batch is Rs. 100, 300, 250, 1,875, and 1,875; Booster, Leader,
+  and Legacy pay 2x, 4x, and 10x Builder.
+- Credit each completed batch immediately to the member's WITHDRAW wallet after the
+  10% fee; the 5% deduction applies only to withdrawal. Placement alone qualifies,
+  including LT0000001 and blocked members. Do not pay beyond relative level 15 or allow
+  re-entry.
+- Maintain per-node/per-level counts inside the placement transaction, walking at most
+  15 ancestors. Record batches with a unique member/tier/level/batch key and use the
+  shared retry helper. `MATRIX_BONUS_ENABLED` defaults on in development/test and off
+  in production. Backfill existing trees with a dry-run report first; the backfill
+  command must refuse every target except local `learn2trades_test` on MariaDB 12.3.
+- Show real matrix progress on all five level bars on Builder, Booster, Leader, and
+  Legacy pages. Include matrix gross/fee/net in Admin Member Income, wallet ledgers,
+  totals, and CSV.
+- Keep four 2-matrix trees with LT0000001 at position 1 in every tier and one node per
   member per tier. Tiers 2-4 place immediately on activation in activation order. Tier 1
   places as soon as its Starter refund right ends (content access, upgrade, or 24 hours),
   unless a refund is pending or another request is still allowed after decline. There is
@@ -86,7 +102,6 @@ before moving to the next.
   views to admins.
 - Write tests for business rules.
 - Do not invent business rules; ask for clarification.
-- Do not build matrix bonus amounts, triggers, depth limits, or re-entry.
 - Do not build payout cycles, charges, or withdrawal processing beyond the Rs. 500
   minimum request.
 - Matrix placement and tree views are in scope.

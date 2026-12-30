@@ -7,6 +7,7 @@ const environmentSchema = z.object({
     .enum(["true", "false"])
     .default("true")
     .transform((value) => value === "true"),
+  MATRIX_BONUS_ENABLED: z.enum(["true", "false"]).optional(),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   FRONTEND_URL: z.url().default("http://localhost:3000"),
   REGISTRATION_ALLOWED_EMAIL_DOMAINS: z
@@ -25,7 +26,10 @@ const environmentSchema = z.object({
   JWT_REFRESH_SECRET: z.string().min(32),
   KYC_ENCRYPTION_KEY: z.preprocess(
     (value) => (value === "" ? undefined : value),
-    z.string().regex(/^[\da-fA-F]{64}$/).optional(),
+    z
+      .string()
+      .regex(/^[\da-fA-F]{64}$/)
+      .optional(),
   ),
   BONUS_PLATFORM_FEE_PERCENT: z.coerce.number().int().min(0).max(100).default(10),
   WITHDRAWAL_DEDUCTION_PERCENT: z.coerce.number().int().min(0).max(100).default(5),
@@ -47,4 +51,13 @@ export function isAdminTotpRequired(environment: {
   ADMIN_TOTP_ENABLED?: string;
 }): boolean {
   return environment.NODE_ENV === "production" || environment.ADMIN_TOTP_ENABLED !== "false";
+}
+
+export function isMatrixBonusEnabled(environment: {
+  NODE_ENV?: string;
+  MATRIX_BONUS_ENABLED?: string;
+}): boolean {
+  if (environment.MATRIX_BONUS_ENABLED === "true") return true;
+  if (environment.MATRIX_BONUS_ENABLED === "false") return false;
+  return environment.NODE_ENV !== "production";
 }

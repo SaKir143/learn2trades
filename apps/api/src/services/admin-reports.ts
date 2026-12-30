@@ -4,7 +4,10 @@ import { prisma } from "../lib/prisma.js";
 import { withTransaction } from "../lib/transaction.js";
 
 export class AdminReportError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
     super(message);
   }
 }
@@ -27,13 +30,20 @@ function pagination(query: { page?: unknown; pageSize?: unknown }) {
 
 function searchFilter(search: string, fields: string[]) {
   if (!search) return undefined;
-  return { OR: fields.map((field) => ({ [field]: { contains: search } })) } as Prisma.UserWhereInput;
+  return {
+    OR: fields.map((field) => ({ [field]: { contains: search } })),
+  } as Prisma.UserWhereInput;
 }
 
-export async function listAdminMembers(query: { search?: string; page?: unknown; pageSize?: unknown }) {
+export async function listAdminMembers(query: {
+  search?: string;
+  page?: unknown;
+  pageSize?: unknown;
+}) {
   const { page, pageSize, skip } = pagination(query);
   const search = String(query.search ?? "").trim();
-  const where = searchFilter(search, ["fullName", "userId", "email", "mobile"]) as Prisma.UserWhereInput | undefined;
+  const where = searchFilter(search, ["fullName", "userId", "email", "mobile"]) as
+    Prisma.UserWhereInput | undefined;
   const [users, total, packages] = await Promise.all([
     prisma.user.findMany({
       where,
@@ -59,16 +69,16 @@ export async function listAdminMembers(query: { search?: string; page?: unknown;
   ]);
   const packagesByLevel = new Map(packages.map((item) => [item.level, item]));
   const rows = users.map((user, index) => {
-    const direct = [1, 2, 3, 4].map((level) =>
-      user.referrals.filter((referral) => referral.level === level).length,
+    const direct = [1, 2, 3, 4].map(
+      (level) => user.referrals.filter((referral) => referral.level === level).length,
     );
     return {
       serial: skip + index + 1,
       status: user.blockedAt ? "BLOCKED" : user.status,
       package:
         user.level > 0
-          ? packagesByLevel.get(user.level) ?? null
-          : user.orders[0]?.package ?? null,
+          ? (packagesByLevel.get(user.level) ?? null)
+          : (user.orders[0]?.package ?? null),
       name: user.fullName,
       userId: user.userId,
       sponsorName: user.sponsor?.fullName ?? "",
@@ -123,7 +133,8 @@ export async function setAdminMemberBlocked(adminId: string, userId: string, blo
   return withTransaction(prisma, async (transaction) => {
     const member = await transaction.user.findUnique({ where: { id: userId } });
     if (!member) throw new AdminReportError(404, "Member not found");
-    if (member.userId === "LT0000001") throw new AdminReportError(409, "The root member cannot be blocked");
+    if (member.userId === "LT0000001")
+      throw new AdminReportError(409, "The root member cannot be blocked");
     await transaction.user.update({
       where: { id: member.id },
       data: { blockedAt: blocked ? new Date() : null },
@@ -158,16 +169,23 @@ export async function listAdminPackages() {
   });
 }
 
-export async function updateAdminPackage(adminId: string, packageId: string, input: {
-  name: string;
-  pricePaise: number;
-  refundFeePaise: number;
-  gstRate: number;
-  hsnSacCode: string;
-}) {
-  if (!Number.isSafeInteger(input.pricePaise) || input.pricePaise < 1) throw new AdminReportError(400, "Invalid package price");
-  if (!Number.isSafeInteger(input.refundFeePaise) || input.refundFeePaise < 0) throw new AdminReportError(400, "Invalid refund fee");
-  if (!Number.isFinite(input.gstRate) || input.gstRate < 0 || input.gstRate > 100) throw new AdminReportError(400, "Invalid GST rate");
+export async function updateAdminPackage(
+  adminId: string,
+  packageId: string,
+  input: {
+    name: string;
+    pricePaise: number;
+    refundFeePaise: number;
+    gstRate: number;
+    hsnSacCode: string;
+  },
+) {
+  if (!Number.isSafeInteger(input.pricePaise) || input.pricePaise < 1)
+    throw new AdminReportError(400, "Invalid package price");
+  if (!Number.isSafeInteger(input.refundFeePaise) || input.refundFeePaise < 0)
+    throw new AdminReportError(400, "Invalid refund fee");
+  if (!Number.isFinite(input.gstRate) || input.gstRate < 0 || input.gstRate > 100)
+    throw new AdminReportError(400, "Invalid GST rate");
   if (!input.hsnSacCode.trim()) throw new AdminReportError(400, "HSN/SAC is required");
   return withTransaction(prisma, async (transaction) => {
     const existing = await transaction.package.findUnique({ where: { id: packageId } });
@@ -188,7 +206,12 @@ export async function updateAdminPackage(adminId: string, packageId: string, inp
         action: "PACKAGE_SETTINGS_UPDATED",
         entityType: "package",
         entityId: existing.id,
-        metadata: { level: existing.level, pricePaise: input.pricePaise, gstRate: input.gstRate, hsnSacCode: input.hsnSacCode.trim() },
+        metadata: {
+          level: existing.level,
+          pricePaise: input.pricePaise,
+          gstRate: input.gstRate,
+          hsnSacCode: input.hsnSacCode.trim(),
+        },
       },
     });
     return updated;
@@ -205,13 +228,23 @@ function paginateResult<T>(rows: T[], total: number, page: number, pageSize: num
   return { rows, page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) };
 }
 
-export async function listMemberIncome(query: { search?: string; page?: unknown; pageSize?: unknown }) {
+export async function listMemberIncome(query: {
+  search?: string;
+  page?: unknown;
+  pageSize?: unknown;
+}) {
   const { page, pageSize, skip } = reportPagination(query);
   const search = String(query.search ?? "").trim();
   const where: Prisma.UserWhereInput = {
     status: UserStatus.ACTIVE,
     ...(search
-      ? { OR: [{ fullName: { contains: search } }, { userId: { contains: search } }, { mobile: { contains: search } }] }
+      ? {
+          OR: [
+            { fullName: { contains: search } },
+            { userId: { contains: search } },
+            { mobile: { contains: search } },
+          ],
+        }
       : {}),
   };
   const [users, total, paidWithdrawals, transfers] = await Promise.all([
@@ -224,8 +257,27 @@ export async function listMemberIncome(query: { search?: string; page?: unknown;
         id: true,
         fullName: true,
         userId: true,
-        wallets: { select: { id: true, type: true, balancePaise: true, transactions: { select: { type: true, amountPaise: true, direction: true } } } },
-        ledgerEntries: { select: { type: true, grossPaise: true, feePaise: true, netPaise: true, amountPaise: true, status: true } },
+        wallets: {
+          select: {
+            id: true,
+            type: true,
+            balancePaise: true,
+            transactions: { select: { type: true, amountPaise: true, direction: true } },
+          },
+        },
+        ledgerEntries: {
+          select: {
+            type: true,
+            grossPaise: true,
+            feePaise: true,
+            netPaise: true,
+            amountPaise: true,
+            status: true,
+          },
+        },
+        matrixBonusBatches: {
+          select: { tier: true, grossPaise: true, feePaise: true, netPaise: true },
+        },
       },
     }),
     prisma.user.count({ where }),
@@ -253,13 +305,18 @@ export async function listMemberIncome(query: { search?: string; page?: unknown;
       }
       const grossPaise = entry.grossPaise;
       const feePaise = entry.status === "CANCELLED" ? 0 : entry.feePaise;
-      const netPaise = entry.status === "CANCELLED"
-        ? 0
-        : entry.netPaise || grossPaise - feePaise;
+      const netPaise = entry.status === "CANCELLED" ? 0 : entry.netPaise || grossPaise - feePaise;
       incomeByType[entry.type] = (incomeByType[entry.type] ?? 0) + grossPaise;
       gross += grossPaise;
       fee += feePaise;
       net += netPaise;
+    }
+    const matrixIncomeByTier: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
+    for (const batch of user.matrixBonusBatches) {
+      matrixIncomeByTier[batch.tier] = (matrixIncomeByTier[batch.tier] ?? 0) + batch.grossPaise;
+      gross += batch.grossPaise;
+      fee += batch.feePaise;
+      net += batch.netPaise;
     }
     const main = user.wallets.find((wallet) => wallet.type === "MAIN")?.balancePaise ?? 0;
     const withdraw = user.wallets.find((wallet) => wallet.type === "WITHDRAW")?.balancePaise ?? 0;
@@ -279,10 +336,10 @@ export async function listMemberIncome(query: { search?: string; page?: unknown;
       intern: incomeByType.INTERN ?? 0,
       explorer: incomeByType.EXPLORER ?? 0,
       mastery: incomeByType.MASTERY ?? 0,
-      builder: 0,
-      booster: 0,
-      leader: 0,
-      legacy: 0,
+      builder: matrixIncomeByTier[1],
+      booster: matrixIncomeByTier[2],
+      leader: matrixIncomeByTier[3],
+      legacy: matrixIncomeByTier[4],
       grossIncomePaise: gross,
       feePaise: fee,
       netIncomePaise: net,
@@ -296,7 +353,10 @@ export async function listMemberIncome(query: { search?: string; page?: unknown;
   return paginateResult(rows, total, page, pageSize);
 }
 
-export async function listAdminLedger(walletType: "MAIN" | "WITHDRAW", query: { search?: string; page?: unknown; pageSize?: unknown }) {
+export async function listAdminLedger(
+  walletType: "MAIN" | "WITHDRAW",
+  query: { search?: string; page?: unknown; pageSize?: unknown },
+) {
   const { page, pageSize, skip } = reportPagination(query);
   const search = String(query.search ?? "").trim();
   const where: Prisma.WalletTransactionWhereInput = {
@@ -326,7 +386,12 @@ export async function listAdminLedger(walletType: "MAIN" | "WITHDRAW", query: { 
         select: {
           id: true,
           type: true,
-          sourceOrder: { select: { package: { select: { level: true } }, user: { select: { fullName: true, userId: true } } } },
+          sourceOrder: {
+            select: {
+              package: { select: { level: true } },
+              user: { select: { fullName: true, userId: true } },
+            },
+          },
         },
       })
     : [];
@@ -362,11 +427,21 @@ export async function listAdminLedger(walletType: "MAIN" | "WITHDRAW", query: { 
   return paginateResult(rows, total, page, pageSize);
 }
 
-export async function listDepositHistory(query: { search?: string; page?: unknown; pageSize?: unknown }) {
+export async function listDepositHistory(query: {
+  search?: string;
+  page?: unknown;
+  pageSize?: unknown;
+}) {
   const { page, pageSize, skip } = reportPagination(query);
   const search = String(query.search ?? "").trim();
   const where: Prisma.QrTopUpWhereInput = search
-    ? { OR: [{ utr: { contains: search } }, { user: { fullName: { contains: search } } }, { user: { userId: { contains: search } } }] }
+    ? {
+        OR: [
+          { utr: { contains: search } },
+          { user: { fullName: { contains: search } } },
+          { user: { userId: { contains: search } } },
+        ],
+      }
     : {};
   const [topUps, total] = await Promise.all([
     prisma.qrTopUp.findMany({
@@ -393,11 +468,21 @@ export async function listDepositHistory(query: { search?: string; page?: unknow
   return paginateResult(rows, total, page, pageSize);
 }
 
-export async function listWithdrawalHistory(query: { search?: string; page?: unknown; pageSize?: unknown }) {
+export async function listWithdrawalHistory(query: {
+  search?: string;
+  page?: unknown;
+  pageSize?: unknown;
+}) {
   const { page, pageSize, skip } = reportPagination(query);
   const search = String(query.search ?? "").trim();
   const where: Prisma.WithdrawalRequestWhereInput = search
-    ? { OR: [{ user: { fullName: { contains: search } } }, { user: { userId: { contains: search } } }, { holderName: { contains: search } }] }
+    ? {
+        OR: [
+          { user: { fullName: { contains: search } } },
+          { user: { userId: { contains: search } } },
+          { holderName: { contains: search } },
+        ],
+      }
     : {};
   const [withdrawals, total] = await Promise.all([
     prisma.withdrawalRequest.findMany({
@@ -419,7 +504,9 @@ export async function listWithdrawalHistory(query: { search?: string; page?: unk
     adjustPaise: withdrawal.adjustPaise,
     netPaise: withdrawal.netPaise,
     mode: withdrawal.paymentMode,
-    screenshotUrl: withdrawal.screenshotKey ? `/admin/wallets/withdrawals/${withdrawal.id}/screenshot` : null,
+    screenshotUrl: withdrawal.screenshotKey
+      ? `/admin/wallets/withdrawals/${withdrawal.id}/screenshot`
+      : null,
     remarks: withdrawal.remarks ?? withdrawal.adjustRemarks ?? "",
     status: withdrawal.status,
     processed: withdrawal.acceptedAt ?? withdrawal.declinedAt,
@@ -427,13 +514,21 @@ export async function listWithdrawalHistory(query: { search?: string; page?: unk
   return paginateResult(rows, total, page, pageSize);
 }
 
-export async function listTransferHistory(query: { search?: string; page?: unknown; pageSize?: unknown }) {
+export async function listTransferHistory(query: {
+  search?: string;
+  page?: unknown;
+  pageSize?: unknown;
+}) {
   const { page, pageSize, skip } = reportPagination(query);
   const search = String(query.search ?? "").trim();
   const where: Prisma.WalletTransactionWhereInput = {
     type: "TRANSFER_TO_MAIN",
     ...(search
-      ? { wallet: { user: { OR: [{ fullName: { contains: search } }, { userId: { contains: search } }] } } }
+      ? {
+          wallet: {
+            user: { OR: [{ fullName: { contains: search } }, { userId: { contains: search } }] },
+          },
+        }
       : {}),
   };
   const [transactions, total] = await Promise.all([
@@ -446,16 +541,25 @@ export async function listTransferHistory(query: { search?: string; page?: unkno
     }),
     prisma.walletTransaction.count({ where }),
   ]);
-  return paginateResult(transactions.map((transaction, index) => ({
-    serial: skip + index + 1,
-    name: transaction.wallet.user.fullName,
-    userId: transaction.wallet.user.userId,
-    date: transaction.createdAt,
-    amountPaise: transaction.amountPaise,
-  })), total, page, pageSize);
+  return paginateResult(
+    transactions.map((transaction, index) => ({
+      serial: skip + index + 1,
+      name: transaction.wallet.user.fullName,
+      userId: transaction.wallet.user.userId,
+      date: transaction.createdAt,
+      amountPaise: transaction.amountPaise,
+    })),
+    total,
+    page,
+    pageSize,
+  );
 }
 
-export async function listUpgradeHistory(query: { search?: string; page?: unknown; pageSize?: unknown }) {
+export async function listUpgradeHistory(query: {
+  search?: string;
+  page?: unknown;
+  pageSize?: unknown;
+}) {
   const { page, pageSize, skip } = reportPagination(query);
   const search = String(query.search ?? "").trim();
   const where: Prisma.OrderWhereInput = {
@@ -463,7 +567,12 @@ export async function listUpgradeHistory(query: { search?: string; page?: unknow
     activatedAt: { not: null },
     package: { level: { gt: 1 } },
     ...(search
-      ? { OR: [{ user: { fullName: { contains: search } } }, { user: { userId: { contains: search } } }] }
+      ? {
+          OR: [
+            { user: { fullName: { contains: search } } },
+            { user: { userId: { contains: search } } },
+          ],
+        }
       : {}),
   };
   const [orders, total] = await Promise.all([
@@ -480,18 +589,27 @@ export async function listUpgradeHistory(query: { search?: string; page?: unknow
     }),
     prisma.order.count({ where }),
   ]);
-  return paginateResult(orders.map((order, index) => ({
-    serial: skip + index + 1,
-    name: order.user.fullName,
-    userId: order.user.userId,
-    package: order.package,
-    date: order.activatedAt,
-    activatedByName: order.payer?.fullName ?? "",
-    activatedById: order.payer?.userId ?? "",
-  })), total, page, pageSize);
+  return paginateResult(
+    orders.map((order, index) => ({
+      serial: skip + index + 1,
+      name: order.user.fullName,
+      userId: order.user.userId,
+      package: order.package,
+      date: order.activatedAt,
+      activatedByName: order.payer?.fullName ?? "",
+      activatedById: order.payer?.userId ?? "",
+    })),
+    total,
+    page,
+    pageSize,
+  );
 }
 
-export async function listActivationHistory(query: { search?: string; page?: unknown; pageSize?: unknown }) {
+export async function listActivationHistory(query: {
+  search?: string;
+  page?: unknown;
+  pageSize?: unknown;
+}) {
   const { page, pageSize, skip } = reportPagination(query);
   const search = String(query.search ?? "").trim();
   const where: Prisma.OrderWhereInput = {
@@ -551,14 +669,20 @@ export async function listActivationHistory(query: { search?: string; page?: unk
   );
 }
 
-export async function listRefundHistory(query: { search?: string; page?: unknown; pageSize?: unknown }) {
+export async function listRefundHistory(query: {
+  search?: string;
+  page?: unknown;
+  pageSize?: unknown;
+}) {
   const { page, pageSize, skip } = reportPagination(query);
   const search = String(query.search ?? "").trim();
   const where: Prisma.RefundWhereInput = search
-    ? { OR: [
-        { openMember: { fullName: { contains: search } } },
-        { openMember: { userId: { contains: search } } },
-      ] }
+    ? {
+        OR: [
+          { openMember: { fullName: { contains: search } } },
+          { openMember: { userId: { contains: search } } },
+        ],
+      }
     : {};
   const [refunds, total] = await Promise.all([
     prisma.refund.findMany({
@@ -573,25 +697,38 @@ export async function listRefundHistory(query: { search?: string; page?: unknown
     }),
     prisma.refund.count({ where }),
   ]);
-  return paginateResult(refunds.map((refund, index) => ({
-    serial: skip + index + 1,
-    name: refund.openMember?.fullName ?? "",
-    userId: refund.openMember?.userId ?? "",
-    sponsorName: refund.openMember?.sponsor?.fullName ?? "",
-    sponsorId: refund.openMember?.sponsor?.userId ?? "",
-    activated: refund.order.activatedAt,
-    requested: refund.createdAt,
-    status: refund.status,
-  })), total, page, pageSize);
+  return paginateResult(
+    refunds.map((refund, index) => ({
+      serial: skip + index + 1,
+      name: refund.openMember?.fullName ?? "",
+      userId: refund.openMember?.userId ?? "",
+      sponsorName: refund.openMember?.sponsor?.fullName ?? "",
+      sponsorId: refund.openMember?.sponsor?.userId ?? "",
+      activated: refund.order.activatedAt,
+      requested: refund.createdAt,
+      status: refund.status,
+    })),
+    total,
+    page,
+    pageSize,
+  );
 }
 
-export async function listWashoutHistory(query: { search?: string; page?: unknown; pageSize?: unknown }) {
+export async function listWashoutHistory(query: {
+  search?: string;
+  page?: unknown;
+  pageSize?: unknown;
+}) {
   const { page, pageSize, skip } = reportPagination(query);
   const search = String(query.search ?? "").trim();
   const where: Prisma.LedgerEntryWhereInput = {
     status: "WASHED_OUT",
     ...(search
-      ? { beneficiary: { OR: [{ fullName: { contains: search } }, { userId: { contains: search } }] } }
+      ? {
+          beneficiary: {
+            OR: [{ fullName: { contains: search } }, { userId: { contains: search } }],
+          },
+        }
       : {}),
   };
   const [entries, total] = await Promise.all([
@@ -609,23 +746,34 @@ export async function listWashoutHistory(query: { search?: string; page?: unknow
     }),
     prisma.ledgerEntry.count({ where }),
   ]);
-  return paginateResult(entries.map((entry, index) => ({
-    serial: skip + index + 1,
-    date: entry.createdAt,
-    name: entry.beneficiary.fullName,
-    userId: entry.beneficiary.userId,
-    from: `${entry.sourceOrder.user.fullName} (${entry.sourceOrder.user.userId})`,
-    type: entry.type,
-    amountPaise: entry.amountPaise,
-    status: entry.status,
-  })), total, page, pageSize);
+  return paginateResult(
+    entries.map((entry, index) => ({
+      serial: skip + index + 1,
+      date: entry.createdAt,
+      name: entry.beneficiary.fullName,
+      userId: entry.beneficiary.userId,
+      from: `${entry.sourceOrder.user.fullName} (${entry.sourceOrder.user.userId})`,
+      type: entry.type,
+      amountPaise: entry.amountPaise,
+      status: entry.status,
+    })),
+    total,
+    page,
+    pageSize,
+  );
 }
 
 export async function listAuditLog(query: { search?: string; page?: unknown; pageSize?: unknown }) {
   const { page, pageSize, skip } = reportPagination(query);
   const search = String(query.search ?? "").trim();
   const where: Prisma.AuditLogWhereInput = search
-    ? { OR: [{ action: { contains: search } }, { entityType: { contains: search } }, { entityId: { contains: search } }] }
+    ? {
+        OR: [
+          { action: { contains: search } },
+          { entityType: { contains: search } },
+          { entityId: { contains: search } },
+        ],
+      }
     : {};
   const [logs, total] = await Promise.all([
     prisma.auditLog.findMany({
@@ -640,13 +788,22 @@ export async function listAuditLog(query: { search?: string; page?: unknown; pag
     }),
     prisma.auditLog.count({ where }),
   ]);
-  return paginateResult(logs.map((log, index) => ({
-    serial: skip + index + 1,
-    date: log.createdAt,
-    actor: log.actorAdmin ? `${log.actorAdmin.name} (${log.actorAdmin.loginId})` : log.actorUser ? `${log.actorUser.fullName} (${log.actorUser.userId})` : "System",
-    action: log.action,
-    entityType: log.entityType,
-    entityId: log.entityId,
-    metadata: log.metadata,
-  })), total, page, pageSize);
+  return paginateResult(
+    logs.map((log, index) => ({
+      serial: skip + index + 1,
+      date: log.createdAt,
+      actor: log.actorAdmin
+        ? `${log.actorAdmin.name} (${log.actorAdmin.loginId})`
+        : log.actorUser
+          ? `${log.actorUser.fullName} (${log.actorUser.userId})`
+          : "System",
+      action: log.action,
+      entityType: log.entityType,
+      entityId: log.entityId,
+      metadata: log.metadata,
+    })),
+    total,
+    page,
+    pageSize,
+  );
 }

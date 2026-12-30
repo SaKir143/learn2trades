@@ -1,4 +1,4 @@
-import { isAdminTotpRequired, validateEnvironment } from "./environment";
+import { isAdminTotpRequired, isMatrixBonusEnabled, validateEnvironment } from "./environment";
 
 describe("validateEnvironment", () => {
   const validEnvironment = {
@@ -83,5 +83,26 @@ describe("validateEnvironment", () => {
     expect(isAdminTotpRequired({ NODE_ENV: "test", ADMIN_TOTP_ENABLED: "false" })).toBe(false);
     expect(isAdminTotpRequired({ NODE_ENV: "development", ADMIN_TOTP_ENABLED: "true" })).toBe(true);
     expect(isAdminTotpRequired({ NODE_ENV: "production", ADMIN_TOTP_ENABLED: "false" })).toBe(true);
+  });
+
+  it("defaults matrix bonuses on outside production and off in production", () => {
+    expect(isMatrixBonusEnabled({ NODE_ENV: "development" })).toBe(true);
+    expect(isMatrixBonusEnabled({ NODE_ENV: "test" })).toBe(true);
+    expect(isMatrixBonusEnabled({ NODE_ENV: "production" })).toBe(false);
+    expect(isMatrixBonusEnabled({ NODE_ENV: "production", MATRIX_BONUS_ENABLED: "true" })).toBe(
+      true,
+    );
+    expect(isMatrixBonusEnabled({ NODE_ENV: "test", MATRIX_BONUS_ENABLED: "false" })).toBe(false);
+  });
+
+  it("validates an explicit matrix bonus switch", () => {
+    expect(validateEnvironment(validEnvironment).MATRIX_BONUS_ENABLED).toBeUndefined();
+    expect(
+      validateEnvironment({ ...validEnvironment, MATRIX_BONUS_ENABLED: "false" })
+        .MATRIX_BONUS_ENABLED,
+    ).toBe("false");
+    expect(() => validateEnvironment({ ...validEnvironment, MATRIX_BONUS_ENABLED: "yes" })).toThrow(
+      "MATRIX_BONUS_ENABLED",
+    );
   });
 });

@@ -154,13 +154,15 @@ integrationSuite("Part 7 member library on MariaDB 12.3", () => {
   beforeAll(async () => {
     process.env.NODE_ENV = "test";
     const databaseUrl = new URL(process.env.DATABASE_URL ?? "");
+    const expectedTestDatabase = process.env.LIBRARY_TEST_DATABASE;
     expect(["127.0.0.1", "localhost", "::1"]).toContain(databaseUrl.hostname);
     expect(databaseUrl.port).toBe("3307");
-    expect(databaseUrl.pathname.slice(1)).toBe("learn2trades_test");
+    expect(expectedTestDatabase).toMatch(/^learn2trades_library_\d+_test$/);
+    expect(databaseUrl.pathname.slice(1)).toBe(expectedTestDatabase);
     const target = await prisma.$queryRaw<
       Array<{ databaseName: string; serverVersion: string; serverPort: number }>
     >`SELECT DATABASE() AS databaseName, VERSION() AS serverVersion, @@port AS serverPort`;
-    expect(target[0]?.databaseName).toBe("learn2trades_test");
+    expect(target[0]?.databaseName).toBe(expectedTestDatabase);
     expect(target[0]?.serverVersion).toContain("12.3");
     expect(Number(target[0]?.serverPort)).toBe(3307);
     expect(await prisma.package.count()).toBe(4);

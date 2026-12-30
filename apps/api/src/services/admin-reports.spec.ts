@@ -99,9 +99,7 @@ describe("admin activation history", () => {
         where: expect.objectContaining({
           status: "paid",
           activatedAt: { not: null },
-          OR: expect.arrayContaining([
-            { user: { userId: { contains: "LT0000002" } } },
-          ]),
+          OR: expect.arrayContaining([{ user: { userId: { contains: "LT0000002" } } }]),
         }),
       }),
     );
@@ -136,7 +134,9 @@ describe("admin activation history", () => {
           id: "member-id",
           fullName: "Test Member",
           userId: "LT0000002",
-          wallets: [{ id: "withdraw-wallet", type: "WITHDRAW", balancePaise: 80_000, transactions: [] }],
+          wallets: [
+            { id: "withdraw-wallet", type: "WITHDRAW", balancePaise: 80_000, transactions: [] },
+          ],
           ledgerEntries: [
             {
               type: "STARTER",
@@ -155,6 +155,7 @@ describe("admin activation history", () => {
               status: "WASHED_OUT",
             },
           ],
+          matrixBonusBatches: [],
         },
       ] as never);
       jest.spyOn(prisma.user, "count").mockResolvedValue(1);
@@ -171,6 +172,34 @@ describe("admin activation history", () => {
         netIncomePaise: 22_500,
         withdrawBalancePaise: 80_000,
         washedOutPaise: 25_000,
+      });
+    });
+
+    it("includes matrix batches in tier columns and income totals", async () => {
+      jest.spyOn(prisma.user, "findMany").mockResolvedValue([
+        {
+          id: "matrix-member-id",
+          fullName: "Matrix Member",
+          userId: "LT0000003",
+          wallets: [],
+          ledgerEntries: [],
+          matrixBonusBatches: [
+            { tier: 1, grossPaise: 10_000, feePaise: 1_000, netPaise: 9_000 },
+            { tier: 4, grossPaise: 100_000, feePaise: 10_000, netPaise: 90_000 },
+          ],
+        },
+      ] as never);
+      jest.spyOn(prisma.user, "count").mockResolvedValue(1);
+      jest.spyOn(prisma.withdrawalRequest, "groupBy").mockResolvedValue([] as never);
+      jest.spyOn(prisma.walletTransaction, "findMany").mockResolvedValue([]);
+
+      const result = await listMemberIncome({});
+      expect(result.rows[0]).toMatchObject({
+        builder: 10_000,
+        legacy: 100_000,
+        grossIncomePaise: 110_000,
+        feePaise: 11_000,
+        netIncomePaise: 99_000,
       });
     });
 

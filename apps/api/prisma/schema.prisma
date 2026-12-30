@@ -72,6 +72,7 @@ model User {
   creditNotes         CreditNote[]
   ledgerEntries       LedgerEntry[]        @relation("LedgerBeneficiary")
   matrixNodes         MatrixNode[]
+  matrixBonusBatches  MatrixBonusBatch[]
   wallets             Wallet[]
   qrTopUps            QrTopUp[]
   paidOrders          Order[]              @relation("OrderPayer")
@@ -79,7 +80,7 @@ model User {
   withdrawalRequests  WithdrawalRequest[]
   consents            Consent[]
   auditLogs           AuditLog[]           @relation("AuditUser")
-  refundRequests      Refund[]           @relation("RefundOpenMember")
+  refundRequests      Refund[]             @relation("RefundOpenMember")
 
   @@index([sponsorId])
   @@index([status, level])
@@ -413,39 +414,69 @@ model QrTopUp {
 }
 
 model CompanyPaymentQr {
-  id               Int      @id @default(autoincrement()) @db.UnsignedInt
-  imageKey         String   @unique @map("image_key") @db.VarChar(191)
-  contentType      String   @map("content_type") @db.VarChar(32)
-  payeeName        String   @map("payee_name") @db.VarChar(160)
-  upiId            String   @map("upi_id") @db.VarChar(255)
-  bankName         String   @default("") @map("bank_name") @db.VarChar(160)
-  bankAccountNumber String  @default("") @map("bank_account_number") @db.VarChar(18)
-  bankIfsc         String   @default("") @map("bank_ifsc") @db.VarChar(11)
-  changedByAdminId String   @map("changed_by_admin_id") @db.VarChar(30)
-  createdAt        DateTime @default(now()) @map("created_at") @db.DateTime(3)
-  changedByAdmin   Admin    @relation("CompanyPaymentQrAdmin", fields: [changedByAdminId], references: [id], onDelete: Restrict)
+  id                Int      @id @default(autoincrement()) @db.UnsignedInt
+  imageKey          String   @unique @map("image_key") @db.VarChar(191)
+  contentType       String   @map("content_type") @db.VarChar(32)
+  payeeName         String   @map("payee_name") @db.VarChar(160)
+  upiId             String   @map("upi_id") @db.VarChar(255)
+  bankName          String   @default("") @map("bank_name") @db.VarChar(160)
+  bankAccountNumber String   @default("") @map("bank_account_number") @db.VarChar(18)
+  bankIfsc          String   @default("") @map("bank_ifsc") @db.VarChar(11)
+  changedByAdminId  String   @map("changed_by_admin_id") @db.VarChar(30)
+  createdAt         DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  changedByAdmin    Admin    @relation("CompanyPaymentQrAdmin", fields: [changedByAdminId], references: [id], onDelete: Restrict)
 
   @@index([changedByAdminId, createdAt])
   @@map("company_payment_qrs")
 }
 
 model MatrixNode {
-  id         String       @id @default(cuid()) @db.VarChar(30)
-  tier       Int          @db.UnsignedTinyInt
-  userId     String       @map("user_id") @db.VarChar(30)
-  parentId   String?      @map("parent_id") @db.VarChar(30)
-  side       String?      @db.VarChar(16)
-  sequenceNo Int          @map("sequence_no") @db.UnsignedInt
-  createdAt  DateTime     @default(now()) @map("created_at") @db.DateTime(3)
-  user       User         @relation(fields: [userId], references: [id], onDelete: Restrict)
-  parent     MatrixNode?  @relation("MatrixTree", fields: [parentId], references: [id], onDelete: Restrict)
-  children   MatrixNode[] @relation("MatrixTree")
+  id            String                @id @default(cuid()) @db.VarChar(30)
+  tier          Int                   @db.UnsignedTinyInt
+  userId        String                @map("user_id") @db.VarChar(30)
+  parentId      String?               @map("parent_id") @db.VarChar(30)
+  side          String?               @db.VarChar(16)
+  sequenceNo    Int                   @map("sequence_no") @db.UnsignedInt
+  createdAt     DateTime              @default(now()) @map("created_at") @db.DateTime(3)
+  user          User                  @relation(fields: [userId], references: [id], onDelete: Restrict)
+  parent        MatrixNode?           @relation("MatrixTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children      MatrixNode[]          @relation("MatrixTree")
+  bonusProgress MatrixBonusProgress[]
 
   @@unique([tier, userId])
   @@unique([tier, parentId, side])
   @@unique([tier, sequenceNo])
   @@index([parentId])
   @@map("matrix_nodes")
+}
+
+model MatrixBonusProgress {
+  nodeId        String     @map("node_id") @db.VarChar(30)
+  relativeLevel Int        @map("relative_level") @db.UnsignedTinyInt
+  memberCount   Int        @default(0) @map("member_count") @db.UnsignedInt
+  createdAt     DateTime   @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt     DateTime   @updatedAt @map("updated_at") @db.DateTime(3)
+  node          MatrixNode @relation(fields: [nodeId], references: [id], onDelete: Restrict)
+
+  @@id([nodeId, relativeLevel])
+  @@map("matrix_bonus_progress")
+}
+
+model MatrixBonusBatch {
+  id            String   @id @db.VarChar(30)
+  memberId      String   @map("member_id") @db.VarChar(30)
+  tier          Int      @db.UnsignedTinyInt
+  relativeLevel Int      @map("relative_level") @db.UnsignedTinyInt
+  batchNumber   Int      @map("batch_number") @db.UnsignedInt
+  grossPaise    Int      @map("gross_paise") @db.UnsignedInt
+  feePaise      Int      @map("fee_paise") @db.UnsignedInt
+  netPaise      Int      @map("net_paise") @db.UnsignedInt
+  createdAt     DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  member        User     @relation(fields: [memberId], references: [id], onDelete: Restrict)
+
+  @@unique([memberId, tier, relativeLevel, batchNumber], map: "matrix_bonus_member_tier_level_batch_key")
+  @@index([memberId, tier])
+  @@map("matrix_bonus_batches")
 }
 
 model KycProfile {
@@ -464,29 +495,29 @@ model KycProfile {
 }
 
 model WithdrawalRequest {
-  id             String   @id @default(cuid()) @db.VarChar(30)
-  userId         String   @map("user_id") @db.VarChar(30)
-  amountPaise    Int      @map("amount_paise") @db.UnsignedInt
-  deductionPaise Int      @default(0) @map("deduction_paise") @db.UnsignedInt
-  adjustPaise    Int      @default(0) @map("adjust_paise") @db.UnsignedInt
-  netPaise       Int      @default(0) @map("net_paise") @db.UnsignedInt
-  adjustRemarks  String?  @map("adjust_remarks") @db.VarChar(500)
-  holderName     String?  @map("holder_name") @db.VarChar(160)
-  bankName       String?  @map("bank_name") @db.VarChar(160)
-  accountNumber  String?  @map("account_number") @db.VarChar(18)
-  ifsc           String?  @map("ifsc") @db.VarChar(11)
-  upiNumber      String?  @map("upi_number") @db.VarChar(16)
-  upiId          String?  @map("upi_id") @db.VarChar(255)
-  paymentMode    String?  @map("payment_mode") @db.VarChar(16)
-  screenshotKey  String?  @unique @map("screenshot_key") @db.VarChar(191)
-  acceptedAt     DateTime? @map("accepted_at") @db.DateTime(3)
-  declinedAt     DateTime? @map("declined_at") @db.DateTime(3)
-  remarks        String?  @map("remarks") @db.VarChar(500)
-  reviewedByAdminId String? @map("reviewed_by_admin_id") @db.VarChar(30)
-  status         String   @default("requested") @db.VarChar(32)
-  idempotencyKey String?  @unique @map("idempotency_key") @db.VarChar(191)
-  createdAt      DateTime @default(now()) @map("created_at") @db.DateTime(3)
-  user           User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  id                String    @id @default(cuid()) @db.VarChar(30)
+  userId            String    @map("user_id") @db.VarChar(30)
+  amountPaise       Int       @map("amount_paise") @db.UnsignedInt
+  deductionPaise    Int       @default(0) @map("deduction_paise") @db.UnsignedInt
+  adjustPaise       Int       @default(0) @map("adjust_paise") @db.UnsignedInt
+  netPaise          Int       @default(0) @map("net_paise") @db.UnsignedInt
+  adjustRemarks     String?   @map("adjust_remarks") @db.VarChar(500)
+  holderName        String?   @map("holder_name") @db.VarChar(160)
+  bankName          String?   @map("bank_name") @db.VarChar(160)
+  accountNumber     String?   @map("account_number") @db.VarChar(18)
+  ifsc              String?   @map("ifsc") @db.VarChar(11)
+  upiNumber         String?   @map("upi_number") @db.VarChar(16)
+  upiId             String?   @map("upi_id") @db.VarChar(255)
+  paymentMode       String?   @map("payment_mode") @db.VarChar(16)
+  screenshotKey     String?   @unique @map("screenshot_key") @db.VarChar(191)
+  acceptedAt        DateTime? @map("accepted_at") @db.DateTime(3)
+  declinedAt        DateTime? @map("declined_at") @db.DateTime(3)
+  remarks           String?   @map("remarks") @db.VarChar(500)
+  reviewedByAdminId String?   @map("reviewed_by_admin_id") @db.VarChar(30)
+  status            String    @default("requested") @db.VarChar(32)
+  idempotencyKey    String?   @unique @map("idempotency_key") @db.VarChar(191)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  user              User      @relation(fields: [userId], references: [id], onDelete: Restrict)
 
   @@index([userId, status, createdAt])
   @@map("withdrawal_requests")

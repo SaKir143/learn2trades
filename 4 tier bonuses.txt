@@ -1,0 +1,220 @@
+4 tier bonuses:
+Tier 1 - Builder bonus, comes from the tier 1 tree (team filling).
+Tier 2 - Booster bonus, comes from the tier 2 tree (auto filling).
+Tier 3 - Leader bonus, comes from the tier 3 tree (auto filling).
+Tier 4 - Legacy bonus, comes from the tier 4 tree (auto filling).
+
+Team Filling and auto filling are hopefully working good.
+let's fix the tier bonus, by filling of level by members.
+
+For Tier 1 - Builder bonus:
+when level 1 (2 members) filling, the member will get 50 from each filled member, totally 100.
+when level 2 filling, the member will get 0.
+when level 3 (8 members) filling, the member will get 75 from each filled member, totally 600.
+when level 4 filling, the member will get 0.
+when level 5 filling, the member will get 0.
+when level 6 (64 members) filling, the member will get 31.25 from each filled member, totally 2000.
+when level 7, 8, and 9 filling, the member will get 0.
+when level 10 (1024 members) filling, the member will get 58.59375 from each filled member, totally 60000.
+when level 11, 12, 13, and 14 filling, the member will get 0.
+when level 15 (32768 members) filling, the member will get 29.296875 from each filled member, totally 960000.
+
+For Tier 2 - Booster bonus:
+when level 1 (2 members) filling, the member will get 100 from each filled member, totally 200.
+when level 2 filling, the member will get 0.
+when level 3 (8 members) filling, the member will get 150 from each filled member, totally 1200.
+when level 4 filling, the member will get 0.
+when level 5 filling, the member will get 0.
+when level 6 (64 members) filling, the member will get 62.5 from each filled member, totally 4000.
+when level 7, 8, and 9 filling, the member will get 0.
+when level 10 (1024 members) filling, the member will get 117.1875 from each filled member, totally 120000.
+when level 11, 12, 13, and 14 filling, the member will get 0.
+when level 15 (32768 members) filling, the member will get 58.59375 from each filled member, totally 1920000.
+
+For Tier 3 - Leader bonus:
+when level 1 (2 members) filling, the member will get 200 from each filled member, totally 400.
+when level 2 filling, the member will get 0.
+when level 3 (8 members) filling, the member will get 300 from each filled member, totally 2400.
+when level 4 filling, the member will get 0.
+when level 5 filling, the member will get 0.
+when level 6 (64 members) filling, the member will get 125 from each filled member, totally 8000.
+when level 7, 8, and 9 filling, the member will get 0.
+when level 10 (1024 members) filling, the member will get 233.3984375 from each filled member, totally 239000.
+when level 11, 12, 13, and 14 filling, the member will get 0.
+when level 15 (32768 members) filling, the member will get 117.1875 from each filled member, totally 3840000.
+
+For Tier 4 - Legacy bonus:
+when level 1 (2 members) filling, the member will get 500 from each filled member, totally 1000.
+when level 2 filling, the member will get 0.
+when level 3 (8 members) filling, the member will get 750 from each filled member, totally 6000.
+when level 4 filling, the member will get 0.
+when level 5 filling, the member will get 0.
+when level 6 (64 members) filling, the member will get 312.5 from each filled member, totally 20000.
+when level 7, 8, and 9 filling, the member will get 0.
+when level 10 (1024 members) filling, the member will get 585.9375 from each filled member, totally 600000.
+when level 11, 12, 13, and 14 filling, the member will get 0.
+when level 15 (32768 members) filling, the member will get 292.96875 from each filled member, totally 9600000.
+
+Answers:
+
+1. Paying rule:
+Level 1 (2 members) - pay when 2 members filled, (Tier 1: 50 X 2 = 100 bonus)
+Level 3 (8 members) - pay when every 4 members filled, (Tier 1: 75 X 2 = 300 bonus. so 300 X 2 times = 600 reached)
+Level 6 (64 members) - pay when every 8 members filled, (Tier 1: 31.25 X 8 = 250 bonus. so 250 X 8 times = 2000 reached)
+Level 10 (1024 members) - pay when every 32 members filled, (Tier 1: 58.59375 X 32 = 1875 bonus. so 1875 X 32 times = 60000 reached)
+Level 15 (32768 members) - pay when every 64 members filled, (Tier 1: 29.296875 X 64 = 1875 bonus. so 1875 X 512 times = 960000 reached)
+same rule for all tiers.
+
+2. being placed in tree is enough.
+- when starter pack activates, the activated member will placed in tier 1 tree
+when starter pack activates, the activated member will placed in tier 1 tree
+when the same member upgrades to intern pack, the upgraded member will placed in tier 2 tree
+when the same member upgrades to explorer pack, the upgraded member will placed in tier 3 tree
+when the same member upgrades to mastery pack, the upgraded member will placed in tier 4 tree
+
+3. yes. when his tree filled upto 15 levels, the bonuses stops. no re-entry.
+4. yes, when every generated bonus reaches his withdraw wallet should deduct 10% as fee and when ever the member requests withdraw, 5% deduction should apply
+5. yes, even though it is test, we can check the bonus distributions
+
+
+
+
+
+
+
+
+
+the all tier bonuses are generated according to the 2 matrix tree filling, but the bonus trigger is different. 
+i will explain with illustration and example.
+
+for illustration refer the uploaded image.
+
+YOU - consider as you joined in learn 2 trades
+UPLINES - line of uplines in tree
+downlines - members filled in your tree.
+
+at first you joined in learn 2 trades with starter pack, so youa place in tier 1 tree.
+you will be filled any vacant position according to your sponsors team filling rule, which means you can be placed below to any of your sponsor's team member, not exactly to your sponsor direct below.
+so wherever you filled in the tree, you will a have placement parent id, will consider as upline A.
+when you got placed in tier 1 tree, you will pay 250 for Upline A. (assume as paying, but here the system will count it, you no need to pay anything beyond package amount to anyone).
+now below, you will have a fully vacant 2 matrix tree.  
+Level 1 - 2 vacant positions
+Level 2 - 4 vacant positions
+Level 3 - 8 vacant positions
+Level 4 - 16 vacant positions
+Level 5 - 32 vacant positions
+
+the illustartion looks like that, you will get bonuses when the members filling the levels. but its not like that. i will explain how it works when filling of levels in tier 1 tree.
+
+level 1 (2 members):
+when 2 members filled in 2 vacant place of your downline level 1, named as L1-1 and L1-2. from L1-1 you will get 250 and from L1-2 you will get 250.
+so totally 500 you receive. in this 500, 100 will be your level 1 bonus, so it goes to your withdraw wallet, remaining 400 goes to UPLINE B.
+(At first you paid 250 to your UPLINE A. Now you are paying 400 to your UPLINE B).
+
+level 2 (4 members):
+level 2 of 4 members (named a L2-1, L2-2, L2-3, and L2-4) filling, 
+L2-1 and L2-2 gives 250 each to L1-1.
+L2-3 and L2-4 give 250 each to L1-2,
+here, L1-1 and L1-2 each holds 100 and gives each 400 to UPLINE A.
+
+level 3 (8 members):
+members named as L3-1, L3-2, L3-3, L3-4, L3-5, L3-6, L3-7 and L3-8 and when they are filling.
+L3-1 and L3-2 gives 250 each to L2-1
+L3-3 and L3-4 gives 250 each to L2-2
+L3-5 and L3-6 gives 250 each to L2-3
+L3-7 and L3-8 gives 250 each to L2-4
+here, L2-1, L2-2, L2-3 and L2-4 each one holds 100 and give 400 each to YOU.
+so now you will receive 4 X 400, totally 1600, 600 will goes to your withdraw wallet as level 2 bonus, remaining 1000 goes to UPLINE C.
+
+here 2 things you should understand, when you receive, you will get profit and remaining will goes to your line of uplines in the tree.
+your line of upline will receive the amount only one time in this tree, and there is no second time.
+
+at your entry, you will give 250 to upline A,
+when your level 3 filled, you will give 400 to upline B,
+when your level 6 filled, you will give 1000 to upline C,
+when you level 10 filled, you will give 6000 to upline D,
+when your level 15 filled, you will give 30000 to upline E.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+LT0000001 - TOP - http://localhost:3000/poa2278
+LT7676057 - A - http://localhost:3000/qzwv6r4
+
+LT4416193 - A1 - http://localhost:3000/5g1qzyw
+LT1198826 - A2 - http://localhost:3000/igz2n2w
+
+LT5686352 - A3 - http://localhost:3000/q88sqad
+LT7347210 - A4 - http://localhost:3000/hiqje0l
+
+LT7682033 - A5 - 
+
+LT7265992 - X -
+
+LT0660968 - B
+
+LT0855226 - B1 - http://localhost:3000/zfshv5s
+
+LT6807485 - B2
+
+LT1509436 - B3
+
+LT1702865 - C
+
+LT7250650 - Z
+
+LT0707576- Z1
+
+
+
+
+LT7676057 is active in tier 1 and inactive in all other 3 tiers.
+LT7676057 refers 4 members - LT4416193, LT1198826, LT5686352, and LT7347210.
+so LT7676057 get 250 X 4 times of starter bonus (referral bonus).
+Then LT7347210 activates tier 2, so again LT7676057 will get 250 as starter bonus only.
+
+but the admin panel shows LT7676057 get intern bonus of 250, its actually wrong.
+as per the rule, if the sponsor is activated the particular package only gets the intern or explorer or mastery bonuses. when the direct referral upgrading to that particular package. if the sponsor is not upgraded to those packs, when the direct referral member upgrades, that bonus should washed out.
+
+in our scenario, the intern bonus of LT7676057, should be washed out.
+
+Check the rules and bonus distribution, explain it, find the error, don't touch the code, until i say it

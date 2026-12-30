@@ -2,7 +2,7 @@ Learn 2 Trades: Copilot Agent prompts (updated 28 December 2026)
 
 Do NOT run DONE prompts again; they record what was agreed. Run one PENDING part at a time.
 
-Still open: matrix bonus rules; payout cycle, charges and TDS; real SMTP, storage and video providers; Terms & Conditions and privacy policy; real eBooks and videos.
+Still open: payout cycle, charges and TDS; real SMTP, storage and video providers; Terms & Conditions and privacy policy; real eBooks and videos.
 
 ======================================================================
 Part 0. Project rules [DONE]
@@ -207,7 +207,8 @@ Part 10. Matrix placement and tree view  [DONE]
 
 Read the project instructions and memory.txt. Work on main.
 
-Placement and viewing only, four 2-matrix trees. NO matrix bonus calculation.
+Placement and viewing for four 2-matrix trees. Matrix bonus calculation is governed by
+Part 12C below, which replaces the original exclusion in this Part.
 
 - Tiers 2-4 place immediately on activation, in activation order.
 - Tier 1 places as soon as the Starter refund right ends (content access, upgrade, or
@@ -243,13 +244,11 @@ TEST DATA
   places them through the production placement logic with test timestamps.
 - Refuse to run in production or unless DATABASE_URL names learn2trades_test or a
   database ending in _test. Mark sample accounts clearly and provide a cleanup command.
-- No matrix bonuses.
-
 TESTING
 Before/after the Starter refund deadline; pending, declined, and accepted refunds;
 activation order, held-member nonblocking, spillover, upline fallback, sponsor-first
-Raja-before-Kumar, concurrent/repeated cron, unauthorized calls, 10,000 members, and no
-matrix bonus. All four tree tabs, empty/large trees, search, parent/side, member access
+Raja-before-Kumar, concurrent/repeated cron, unauthorized calls, and 10,000 members.
+All four tree tabs, empty/large trees, search, parent/side, member access
 denied, and script refusal on other databases. Use the test database, fix failures,
 report pass or fail, stop dev servers. Do not commit or push.
 
@@ -281,6 +280,38 @@ Also add PDF download for GST invoices and credit notes, for the owning member a
 TESTING
 Admin-only access, audit entries, report totals, CSV formula injection.
 Use the test database, fix failures, report pass or fail for each item, stop dev servers. Do not commit or push.
+
+update this task build or changes in "memory.txt" file in the project folder
+
+======================================================================
+Part 12C. Matrix tier bonuses [DONE]
+======================================================================
+
+Read the project instructions and memory.txt. Work on main. This replaces the original
+rule that matrix bonuses must not be built.
+
+- Each placed member earns from descendants at relative levels 1, 3, 6, 10, and 15.
+  Other levels pay zero; placement alone qualifies, including LT0000001 and blocked
+  members.
+- Batch sizes are 2, 4, 8, 32, and 64 positions. Incomplete batches pay nothing.
+  Builder gross per batch is Rs. 100, 300, 250, 1,875, and 1,875; the maximum batches
+  per level are 1, 2, 8, 32, and 512. Booster, Leader, and Legacy pay 2x, 4x, and 10x.
+- Credit completed batches immediately to WITHDRAW after the 10% fee. The 5% deduction
+  remains withdrawal-only. No levels beyond 15 and no re-entry.
+- Maintain per-node/per-level counts in the placement transaction, walking at most 15
+  ancestors. Use the shared retry helper and a unique member/tier/level/batch key.
+- `MATRIX_BONUS_ENABLED` defaults on in development/test and off in production.
+- Backfill existing trees with a dry-run report first; allow apply only on local
+  MariaDB 12.3 `learn2trades_test`. Make reruns safe.
+- Populate all five progress bars on Builder, Booster, Leader, and Legacy pages, Admin
+  Member Income columns, ledgers, totals, and CSV.
+- Update project instructions, README, prompt.txt, and memory.txt.
+
+TESTING
+Every batch size and tier, partial batches, levels 2/4/5/16, totals per level,
+concurrent/repeated placement, backfill twice, fee rounding, ledger reconciliation, and
+a generated large/deep tree. Run full Jest, all MariaDB suites with none skipped, and
+the production build. Stop dev servers. Do not commit or push.
 
 update this task build or changes in "memory.txt" file in the project folder
 
